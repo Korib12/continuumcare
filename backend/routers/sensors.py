@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Optional
 
 from fastapi import APIRouter
@@ -116,9 +116,10 @@ async def get_latest_sensors(patient_id: str):
         projection={"_id": 0}
     )
 
-    # Check for recent alert
+    # Check for alert in the last 5 minutes only
+    five_min_ago = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
     recent_alert = await sensor_readings_col.find_one(
-        {"patient_id": patient_id, "alert": True},
+        {"patient_id": patient_id, "alert": True, "timestamp": {"$gte": five_min_ago}},
         sort=[("timestamp", -1)],
         projection={"_id": 0}
     )
@@ -129,10 +130,13 @@ async def get_latest_sensors(patient_id: str):
 
     motion_status = "unknown"
     if latest_phone:
-        if latest_phone.get("fall"):
+        alert_type = (latest_phone.get("alert_type") or "").upper()
+        if latest_phone.get("fall") or "FALL" in alert_type:
             motion_status = "fall_detected"
-        elif latest_phone.get("wandering"):
+        elif latest_phone.get("wandering") or "WANDERING" in alert_type:
             motion_status = "wandering"
+        elif "FACIAL_DISTRESS" in alert_type or "SPEECH_DISTRESS" in alert_type:
+            motion_status = "distress_detected"
         else:
             motion_status = "normal"
     elif latest_watch:

@@ -411,26 +411,18 @@ export default function DashboardPage() {
         </div>
 
         {/* Nav to caregiver */}
-        <div style={{ padding: "12px", borderTop: "1px solid rgba(255,255,255,0.1)" }}>
+        <div style={{ padding: "12px", borderTop: "1px solid rgba(255,255,255,0.1)", display: "flex", flexDirection: "column", gap: 6 }}>
           <button
             onClick={() => router.push("/caregiver")}
-            style={{
-              width: "100%",
-              padding: "9px 12px",
-              background: "rgba(255,255,255,0.08)",
-              border: "1px solid rgba(255,255,255,0.15)",
-              borderRadius: 8,
-              color: "rgba(255,255,255,0.75)",
-              fontSize: 12,
-              fontWeight: 600,
-              fontFamily: "'Instrument Sans', sans-serif",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-            }}
+            style={{ width: "100%", padding: "9px 12px", background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: 8, color: "rgba(255,255,255,0.75)", fontSize: 12, fontWeight: 600, fontFamily: "'Instrument Sans', sans-serif", cursor: "pointer", display: "flex", alignItems: "center", gap: 6 }}
           >
-            <span>📱</span> Caregiver View
+            <span>👩‍⚕️</span> Caregiver View
+          </button>
+          <button
+            onClick={() => router.push("/patient")}
+            style={{ width: "100%", padding: "9px 12px", background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: 8, color: "rgba(255,255,255,0.75)", fontSize: 12, fontWeight: 600, fontFamily: "'Instrument Sans', sans-serif", cursor: "pointer", display: "flex", alignItems: "center", gap: 6 }}
+          >
+            <span>🧓</span> Patient View
           </button>
         </div>
       </aside>
@@ -748,18 +740,62 @@ function InputPhase({
 }
 
 function OngoingPhase({ agentStatuses }: { agentStatuses: Record<string, AgentStatusValue> }) {
-  const [tick, setTick] = useState(0);
+  const [sensors, setSensors] = useState<{ heart_rate: number | null; motion_status: string; alert_active: boolean; spo2: number | null; steps: number | null } | null>(null);
 
   useEffect(() => {
-    const id = setInterval(() => setTick((t) => t + 1), 3000);
-    return () => clearInterval(id);
+    let cancelled = false;
+    async function poll() {
+      if (cancelled) return;
+      try {
+        const { getLatestSensors } = await import("@/lib/api");
+        const data = await getLatestSensors("demo_patient_001");
+        if (!cancelled) setSensors(data as typeof sensors);
+      } catch {}
+    }
+    poll();
+    const id = setInterval(poll, 5000);
+    return () => { cancelled = true; clearInterval(id); };
   }, []);
 
-  const monitors = [
-    { id: "vitals", label: "Vitals Monitor", agent: "Safety Monitor", color: "#D85A30", value: `HR ${60 + (tick % 20)} bpm` },
-    { id: "meds", label: "Medication Adherence", agent: "Content Agent", color: "#D97706", value: tick % 7 === 0 ? "MISSED DOSE" : "On schedule" },
-    { id: "cognition", label: "Cognitive Tracking", agent: "Mistral Clinical", color: "#1D9E75", value: tick % 11 === 0 ? "Anomaly detected" : "Normal range" },
-    { id: "fall", label: "Fall Risk", agent: "Safety Monitor", color: "#D85A30", value: tick % 13 === 0 ? "ELEVATED" : "Low risk" },
+  const hr = sensors?.heart_rate;
+  const motionStatus = sensors?.motion_status ?? "unknown";
+  const alertActive = sensors?.alert_active ?? false;
+  const fallRisk = alertActive || motionStatus === "fall_detected" ? "ELEVATED" : motionStatus === "wandering" ? "Wandering detected" : "Low risk";
+  const fallAlert = fallRisk !== "Low risk";
+
+  const cards = [
+    {
+      id: "vitals",
+      label: "Heart Rate",
+      sub: "Live sensor reading",
+      value: hr != null ? `${hr} bpm` : "No signal",
+      alert: hr != null && (hr > 100 || hr < 50),
+      color: "#D85A30",
+    },
+    {
+      id: "spo2",
+      label: "Blood Oxygen (SpO₂)",
+      sub: "Live sensor reading",
+      value: sensors?.spo2 != null ? `${sensors.spo2}%` : "No signal",
+      alert: sensors?.spo2 != null && sensors.spo2 < 94,
+      color: "#2563EB",
+    },
+    {
+      id: "fall",
+      label: "Fall & Motion Risk",
+      sub: "Based on motion sensor",
+      value: fallRisk,
+      alert: fallAlert,
+      color: "#D85A30",
+    },
+    {
+      id: "steps",
+      label: "Activity Today",
+      sub: "Step count from sensor",
+      value: sensors?.steps != null ? `${sensors.steps} steps` : "No signal",
+      alert: false,
+      color: "#1D9E75",
+    },
   ];
 
   return (
@@ -769,53 +805,47 @@ function OngoingPhase({ agentStatuses }: { agentStatuses: Record<string, AgentSt
           Ongoing Care Monitoring
         </h2>
         <p style={{ fontSize: 13, color: "var(--text2)" }}>
-          Continuous real-time agent monitoring. Updates every 3 seconds.
+          Live sensor data from patient device. Updates every 5 seconds.
         </p>
       </div>
+
+      {alertActive && (
+        <div style={{ marginBottom: 16, padding: "12px 16px", background: "#FEF2F2", border: "1.5px solid #FECACA", borderRadius: 10, color: "#B91C1C", fontWeight: 700, fontSize: 14, display: "flex", gap: 8 }}>
+          ⚠ Active alert — patient may need immediate attention
+        </div>
+      )}
+
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-        {monitors.map((m) => {
-          const isAlert = m.value.includes("MISSED") || m.value.includes("ELEVATED") || m.value.includes("Anomaly");
-          return (
-            <div
-              key={m.id}
-              style={{
-                background: "var(--surface2)",
-                border: `1.5px solid ${isAlert ? m.color : "#E2DED8"}`,
-                borderRadius: 12,
-                padding: "16px",
-                transition: "border-color 0.3s",
-                animation: isAlert ? "pulse-banner 1.5s ease-in-out infinite" : "none",
-              }}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text)" }}>{m.label}</div>
-                <div
-                  style={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: "50%",
-                    background: m.color,
-                    animation: "pulse-dot 2s ease-in-out infinite",
-                    flexShrink: 0,
-                    marginTop: 3,
-                  }}
-                />
+        {cards.map((c) => (
+          <div
+            key={c.id}
+            style={{
+              background: "var(--surface2)",
+              border: `1.5px solid ${c.alert ? c.color : "#E2DED8"}`,
+              borderRadius: 12,
+              padding: "18px",
+              transition: "border-color 0.3s",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 }}>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text)" }}>{c.label}</div>
+                <div style={{ fontSize: 11, color: "var(--text2)", marginTop: 2 }}>{c.sub}</div>
               </div>
-              <div
-                style={{
-                  fontFamily: "'DM Serif Display', serif",
-                  fontSize: 18,
-                  color: isAlert ? m.color : "var(--teal-mid)",
-                  marginBottom: 6,
-                  transition: "color 0.3s",
-                }}
-              >
-                {m.value}
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text2)" }}>{m.agent}</div>
+              <div style={{ width: 8, height: 8, borderRadius: "50%", background: c.alert ? c.color : "#1D9E75", animation: "pulse-dot 2s ease-in-out infinite", flexShrink: 0, marginTop: 3 }} />
             </div>
-          );
-        })}
+            <div style={{ fontFamily: "'DM Serif Display', serif", fontSize: 22, color: c.alert ? c.color : "var(--teal-mid)", transition: "color 0.3s" }}>
+              {c.value}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ marginTop: 16, padding: "14px 16px", background: "var(--surface2)", borderRadius: 12, border: "1.5px solid #E2DED8" }}>
+        <div style={{ fontSize: 12, fontWeight: 700, color: "var(--text2)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 8 }}>Medication Adherence</div>
+        <div style={{ fontSize: 14, color: "var(--text)", lineHeight: 1.6 }}>
+          Medication tracking requires the patient to check in via the patient app or caregiver to confirm. Connect the patient view to enable reminders and check-offs.
+        </div>
       </div>
     </div>
   );

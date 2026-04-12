@@ -152,6 +152,32 @@ export async function getLatestSensors(
   return res.json();
 }
 
+export async function getHealthBrief(patientId: string, name: string): Promise<{ brief: string }> {
+  const res = await fetch(`${BASE}/health-brief/${encodeURIComponent(patientId)}?name=${encodeURIComponent(name)}`);
+  if (!res.ok) throw new Error("Failed to fetch health brief");
+  return res.json();
+}
+
+export async function getLatestCarePlan(patientId: string): Promise<{ care_plan: import("./types").CarePlan | null; created_at?: string }> {
+  const res = await fetch(`${BASE}/care-plan/latest/${encodeURIComponent(patientId)}`);
+  if (!res.ok) throw new Error("Failed to fetch care plan");
+  return res.json();
+}
+
+export async function recordMedCheck(patientId: string, medication: string, date: string, taken: boolean): Promise<void> {
+  await fetch(`${BASE}/medication/check`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ patient_id: patientId, medication, date, taken }),
+  });
+}
+
+export async function getMedChecks(patientId: string, date: string): Promise<{ checks: Array<{ medication: string; taken: boolean }> }> {
+  const res = await fetch(`${BASE}/medication/checks/${encodeURIComponent(patientId)}/${date}`);
+  if (!res.ok) throw new Error("Failed to fetch med checks");
+  return res.json();
+}
+
 export async function speak(text: string): Promise<Blob> {
   const res = await fetch(`${BASE}/voice/speak`, {
     method: "POST",

@@ -49,6 +49,15 @@ export interface CarePlan {
   followup: string[];
   warning_signs: string[];
   ongoing_care_flags: string[];
+  // Enhanced clinical sections
+  fall_risk?: { level: string; score?: string; interventions: string[] };
+  cognitive_status?: { note: string; capacity_determination: string; instructions: string[] };
+  deprescribing?: string[];
+  pain_assessment?: string[];
+  monitoring_plan?: Array<{ medication: string; labs: string[]; frequency: string; threshold: string }>;
+  ddi_alerts?: Array<{ drugs: string; severity: string; action: string }>;
+  caregiver_instructions?: string[];
+  sources?: Array<{ title: string; url: string }>;
 }
 
 export interface SensorReading {

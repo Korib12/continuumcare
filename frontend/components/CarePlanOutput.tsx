@@ -33,9 +33,7 @@ export default function CarePlanOutput({ carePlan }: Props) {
         badge={{ label: "Patient View", color: "#2563EB", bg: "#EFF6FF" }}
         action={<VoiceButton text={carePlan.patient_instructions} />}
       >
-        <p style={{ fontSize: 14, color: "var(--text)", lineHeight: 1.8 }}>
-          {carePlan.patient_instructions}
-        </p>
+        <MarkdownBlock text={carePlan.patient_instructions} />
       </Section>
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
@@ -90,6 +88,105 @@ export default function CarePlanOutput({ carePlan }: Props) {
           badge={{ label: "Monitoring", color: "#7C3AED", bg: "#F5F3FF" }}
         >
           <BulletList items={carePlan.ongoing_care_flags} color="var(--teal-mid)" />
+        </Section>
+      )}
+
+      {/* DDI Alerts — CONTRAINDICATED or MAJOR only */}
+      {carePlan.ddi_alerts && carePlan.ddi_alerts.length > 0 && (
+        <Section
+          title="Drug Interaction Alerts"
+          badge={{ label: "Pharmacist · DDI", color: "#B91C1C", bg: "#FEF2F2" }}
+          borderColor="#FCA5A5"
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {carePlan.ddi_alerts.map((alert, i) => (
+              <div key={i} style={{ borderRadius: 8, padding: "10px 12px", background: alert.severity === "CONTRAINDICATED" ? "#FEF2F2" : "#FFFBEB", border: `1px solid ${alert.severity === "CONTRAINDICATED" ? "#FCA5A5" : "#FDE68A"}` }}>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 4 }}>
+                  <span style={{ fontSize: 11, fontWeight: 800, color: alert.severity === "CONTRAINDICATED" ? "#B91C1C" : "#D97706", letterSpacing: "0.05em" }}>{alert.severity}</span>
+                  <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text)" }}>{alert.drugs}</span>
+                </div>
+                <p style={{ fontSize: 13, color: "var(--text)", lineHeight: 1.6, margin: 0 }}>{alert.action}</p>
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+
+      {/* Monitoring Plan */}
+      {carePlan.monitoring_plan && carePlan.monitoring_plan.length > 0 && (
+        <Section
+          title="Monitoring Plan"
+          badge={{ label: "Pharmacist · Labs", color: "#0369A1", bg: "#E0F2FE" }}
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {carePlan.monitoring_plan.map((m, i) => (
+              <div key={i} style={{ borderRadius: 8, padding: "10px 12px", background: "var(--surface)", border: "1px solid #E2DED8" }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text)", marginBottom: 4 }}>{m.medication}</div>
+                <div style={{ fontSize: 12, color: "var(--text2)", lineHeight: 1.6 }}>
+                  <span style={{ color: "#0369A1" }}>Labs: </span>{Array.isArray(m.labs) ? m.labs.join(", ") : m.labs}
+                  {m.frequency && <span> · <span style={{ color: "#0369A1" }}>When: </span>{m.frequency}</span>}
+                  {m.threshold && <span> · <span style={{ color: "#DC2626" }}>Act if: </span>{m.threshold}</span>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+
+      {/* Deprescribing */}
+      {carePlan.deprescribing && carePlan.deprescribing.length > 0 && (
+        <Section
+          title="Deprescribing Candidates"
+          badge={{ label: "Pharmacist · Safety", color: "#7C3AED", bg: "#F5F3FF" }}
+        >
+          <p style={{ fontSize: 12, color: "var(--text2)", marginBottom: 10, lineHeight: 1.5 }}>
+            These medications should be reviewed for discontinuation or dose reduction:
+          </p>
+          <BulletList items={carePlan.deprescribing} color="#7C3AED" />
+        </Section>
+      )}
+
+      {/* Caregiver Instructions */}
+      {carePlan.caregiver_instructions && carePlan.caregiver_instructions.length > 0 && (
+        <Section
+          title="Caregiver Instructions"
+          badge={{ label: "Family · Support", color: "#059669", bg: "#ECFDF5" }}
+        >
+          <BulletList items={carePlan.caregiver_instructions} color="#059669" />
+        </Section>
+      )}
+
+      {/* Gemini Search Grounding Sources */}
+      {carePlan.sources && carePlan.sources.length > 0 && (
+        <Section
+          title="Evidence Sources"
+          badge={{ label: "Gemini · Search Grounded", color: "#1A73E8", bg: "#E8F0FE" }}
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {carePlan.sources.map((src, i) => (
+              <a
+                key={i}
+                href={src.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  display: "flex",
+                  alignItems: "flex-start",
+                  gap: 10,
+                  textDecoration: "none",
+                  padding: "8px 10px",
+                  borderRadius: 8,
+                  background: "var(--surface)",
+                  border: "1px solid #E2DED8",
+                }}
+              >
+                <span style={{ fontSize: 13, color: "#1A73E8", flexShrink: 0, marginTop: 1 }}>↗</span>
+                <span style={{ fontSize: 13, color: "#1A73E8", lineHeight: 1.5, wordBreak: "break-word" }}>
+                  {src.title || src.url}
+                </span>
+              </a>
+            ))}
+          </div>
         </Section>
       )}
     </div>
@@ -158,6 +255,51 @@ function Section({
   );
 }
 
+function renderInline(text: string): React.ReactNode {
+  const parts = text.split(/\*\*(.*?)\*\*/g);
+  return parts.map((part, i) =>
+    i % 2 === 1 ? <strong key={i}>{part}</strong> : part
+  );
+}
+
+function MarkdownBlock({ text }: { text: string }) {
+  const lines = text.split("\n").filter((l) => l.trim());
+  const nodes: React.ReactNode[] = [];
+  let listItems: string[] = [];
+
+  const flushList = () => {
+    if (listItems.length) {
+      nodes.push(
+        <ul key={nodes.length} style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: 6, margin: "8px 0" }}>
+          {listItems.map((item, i) => (
+            <li key={i} style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+              <span style={{ color: "var(--teal-mid)", marginTop: 2, flexShrink: 0 }}>•</span>
+              <span style={{ fontSize: 14, color: "var(--text)", lineHeight: 1.65 }}>{renderInline(item)}</span>
+            </li>
+          ))}
+        </ul>
+      );
+      listItems = [];
+    }
+  };
+
+  for (const line of lines) {
+    const isBullet = /^[•\-\*]\s/.test(line);
+    if (isBullet) {
+      listItems.push(line.replace(/^[•\-\*]\s/, ""));
+    } else {
+      flushList();
+      nodes.push(
+        <p key={nodes.length} style={{ fontSize: 14, color: "var(--text)", lineHeight: 1.75, margin: "6px 0" }}>
+          {renderInline(line)}
+        </p>
+      );
+    }
+  }
+  flushList();
+  return <div>{nodes}</div>;
+}
+
 function BulletList({ items, color }: { items: string[]; color: string }) {
   if (!items?.length) {
     return <p style={{ fontSize: 13, color: "var(--text2)" }}>None specified.</p>;
@@ -177,7 +319,7 @@ function BulletList({ items, color }: { items: string[]; color: string }) {
             }}
           />
           <span style={{ fontSize: 13.5, color: "var(--text)", lineHeight: 1.6 }}>
-            {item}
+            {renderInline(item)}
           </span>
         </li>
       ))}
