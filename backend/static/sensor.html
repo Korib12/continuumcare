@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>ContinuumCare — Phone Sensor</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #0f2027;
+      color: #fff;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 24px 16px;
+    }
+
+    .logo {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin-bottom: 4px;
+    }
+    .logo span { color: #1D9E75; }
+    .subtitle { font-size: 12px; color: rgba(255,255,255,0.4); margin-bottom: 28px; }
+
+    .card {
+      background: rgba(255,255,255,0.07);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 16px;
+      padding: 20px;
+      width: 100%;
+      max-width: 380px;
+      margin-bottom: 16px;
+    }
+
+    .card-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: rgba(255,255,255,0.4);
+      margin-bottom: 12px;
+    }
+
+    input {
+      width: 100%;
+      padding: 10px 12px;
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 8px;
+      color: #fff;
+      font-size: 14px;
+      outline: none;
+      margin-bottom: 8px;
+    }
+    input::placeholder { color: rgba(255,255,255,0.3); }
+    input:focus { border-color: #1D9E75; }
+
+    .btn {
+      width: 100%;
+      padding: 14px;
+      border: none;
+      border-radius: 10px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: opacity 0.15s, transform 0.1s;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-start { background: #1D9E75; color: #fff; }
+    .btn-stop  { background: #D85A30; color: #fff; }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .status-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .dot {
+      width: 9px; height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .dot-green  { background: #1D9E75; animation: pulse 2s infinite; }
+    .dot-grey   { background: #555; }
+    .dot-red    { background: #D85A30; animation: pulse 1s infinite; }
+    .status-text { font-size: 13px; color: rgba(255,255,255,0.7); }
+
+    .vitals-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .vital-box {
+      background: rgba(255,255,255,0.05);
+      border-radius: 10px;
+      padding: 12px;
+      text-align: center;
+    }
+    .vital-value {
+      font-size: 28px;
+      font-weight: 700;
+      color: #1D9E75;
+      line-height: 1;
+      margin-bottom: 4px;
+      transition: color 0.3s;
+    }
+    .vital-value.alert { color: #D85A30; }
+    .vital-label { font-size: 11px; color: rgba(255,255,255,0.4); text-transform: uppercase; letter-spacing: 0.06em; }
+
+    .fall-banner {
+      display: none;
+      padding: 16px;
+      background: #D85A30;
+      border-radius: 12px;
+      text-align: center;
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      animation: pulse-banner 0.8s infinite;
+      margin-bottom: 16px;
+      width: 100%;
+      max-width: 380px;
+    }
+    .fall-banner.visible { display: block; }
+
+    .log-box {
+      font-size: 12px;
+      color: rgba(255,255,255,0.5);
+      max-height: 100px;
+      overflow-y: auto;
+      line-height: 1.6;
+    }
+    .log-entry { border-bottom: 1px solid rgba(255,255,255,0.05); padding: 2px 0; }
+    .log-entry.ok   { color: #1D9E75; }
+    .log-entry.err  { color: #D85A30; }
+    .log-entry.warn { color: #F59E0B; }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+    @keyframes pulse-banner {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.75; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="logo">Continuum<span>Care</span></div>
+  <div class="subtitle">Live Phone Sensor</div>
+
+  <!-- Config -->
+  <div class="card">
+    <div class="card-title">Setup</div>
+    <input id="backendUrl" type="text" placeholder="Backend URL (e.g. http://192.168.1.x:8000)" />
+    <input id="patientId" type="text" placeholder="Patient ID" value="demo_patient_001" />
+    <button class="btn btn-start" id="startBtn" onclick="startSensing()">Start Sending Live Data</button>
+  </div>
+
+  <!-- Fall alert -->
+  <div class="fall-banner" id="fallBanner">FALL DETECTED — Alerting Dashboard</div>
+
+  <!-- Live readings -->
+  <div class="card">
+    <div class="status-row">
+      <div class="dot dot-grey" id="statusDot"></div>
+      <div class="status-text" id="statusText">Not connected</div>
+    </div>
+    <div class="vitals-grid">
+      <div class="vital-box">
+        <div class="vital-value" id="magVal">--</div>
+        <div class="vital-label">Magnitude m/s²</div>
+      </div>
+      <div class="vital-box">
+        <div class="vital-value" id="motionVal">--</div>
+        <div class="vital-label">Motion State</div>
+      </div>
+      <div class="vital-box">
+        <div class="vital-value" id="xVal">--</div>
+        <div class="vital-label">X Axis</div>
+      </div>
+      <div class="vital-box">
+        <div class="vital-value" id="yVal">--</div>
+        <div class="vital-label">Y Axis</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Log -->
+  <div class="card">
+    <div class="card-title">Transmission Log</div>
+    <div class="log-box" id="logBox"></div>
+  </div>
+
+  <script>
+    let active = false;
+    let postInterval = null;
+    let lastX = 0, lastY = 0, lastZ = 0;
+    let lastMag = 9.8;
+    let fallCooldown = false;
+    let postCount = 0;
+
+    // Fall detection state machine
+    let freeFallDetected = false;
+    const FREE_FALL_THRESHOLD = 3.0;   // m/s² — near zero = free fall
+    const IMPACT_THRESHOLD    = 22.0;  // m/s² — spike after fall
+    const FALL_COOLDOWN_MS    = 5000;
+
+    function log(msg, type = 'info') {
+      const box = document.getElementById('logBox');
+      const el = document.createElement('div');
+      el.className = 'log-entry ' + (type === 'ok' ? 'ok' : type === 'error' ? 'err' : type === 'warn' ? 'warn' : '');
+      const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      el.textContent = `[${time}] ${msg}`;
+      box.prepend(el);
+      // Keep only last 20 lines
+      while (box.children.length > 20) box.removeChild(box.lastChild);
+    }
+
+    function setStatus(state) {
+      const dot  = document.getElementById('statusDot');
+      const text = document.getElementById('statusText');
+      dot.className = 'dot';
+      if (state === 'live') {
+        dot.classList.add('dot-green');
+        text.textContent = 'Streaming live to dashboard';
+      } else if (state === 'alert') {
+        dot.classList.add('dot-red');
+        text.textContent = 'FALL ALERT SENT';
+      } else {
+        dot.classList.add('dot-grey');
+        text.textContent = 'Not connected';
+      }
+    }
+
+    function handleMotion(event) {
+      const ag = event.accelerationIncludingGravity;
+      if (!ag) return;
+      const x = ag.x ?? 0;
+      const y = ag.y ?? 0;
+      const z = ag.z ?? 0;
+      const mag = Math.sqrt(x*x + y*y + z*z);
+
+      lastX = x; lastY = y; lastZ = z; lastMag = mag;
+
+      // Update UI
+      document.getElementById('magVal').textContent = mag.toFixed(1);
+      document.getElementById('xVal').textContent   = x.toFixed(1);
+      document.getElementById('yVal').textContent   = y.toFixed(1);
+
+      // Fall detection: free-fall phase → impact phase
+      if (!fallCooldown) {
+        if (mag < FREE_FALL_THRESHOLD) {
+          freeFallDetected = true;
+        }
+        if (freeFallDetected && mag > IMPACT_THRESHOLD) {
+          triggerFall(mag);
+          freeFallDetected = false;
+        }
+      }
+
+      // Motion state label
+      let motionState = 'Still';
+      if (mag > 12) motionState = 'Moving';
+      if (freeFallDetected) motionState = 'Falling';
+      document.getElementById('motionVal').textContent = motionState;
+      const magEl = document.getElementById('magVal');
+      magEl.classList.toggle('alert', mag > IMPACT_THRESHOLD || freeFallDetected);
+    }
+
+    async function triggerFall(mag) {
+      fallCooldown = true;
+      document.getElementById('fallBanner').classList.add('visible');
+      setStatus('alert');
+      log(`FALL DETECTED — magnitude ${mag.toFixed(1)} m/s²`, 'error');
+
+      await postSensorData({ fall: true, magnitude: mag });
+
+      setTimeout(() => {
+        fallCooldown = false;
+        document.getElementById('fallBanner').classList.remove('visible');
+        setStatus('live');
+      }, FALL_COOLDOWN_MS);
+    }
+
+    async function postSensorData(overrides = {}) {
+      const url    = document.getElementById('backendUrl').value.trim().replace(/\/$/, '');
+      const patient = document.getElementById('patientId').value.trim();
+      if (!url || !patient) return;
+
+      const payload = {
+        patient_id: patient,
+        type: 'motion',
+        magnitude: lastMag,
+        fall: false,
+        wandering: false,
+        ...overrides,
+      };
+
+      try {
+        const res = await fetch(`${url}/sensors/phone`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) {
+          postCount++;
+          if (postCount % 5 === 1) log(`Posted — mag ${lastMag.toFixed(1)} m/s²`, 'ok');
+        } else {
+          log(`POST failed: ${res.status}`, 'error');
+        }
+      } catch (err) {
+        log(`Cannot reach backend — check URL`, 'error');
+      }
+    }
+
+    async function startSensing() {
+      const url = document.getElementById('backendUrl').value.trim();
+      if (!url) { log('Enter your backend URL first', 'warn'); return; }
+
+      // iOS requires explicit permission
+      if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+        try {
+          const perm = await DeviceMotionEvent.requestPermission();
+          if (perm !== 'granted') { log('Motion permission denied', 'error'); return; }
+        } catch (e) {
+          log('Permission error: ' + e, 'error');
+          return;
+        }
+      }
+
+      if (!window.DeviceMotionEvent) {
+        log('DeviceMotion not supported on this device/browser', 'error');
+        return;
+      }
+
+      active = true;
+      window.addEventListener('devicemotion', handleMotion, true);
+      postInterval = setInterval(() => postSensorData(), 1000);
+
+      document.getElementById('startBtn').textContent = 'Stop';
+      document.getElementById('startBtn').className = 'btn btn-stop';
+      document.getElementById('startBtn').onclick = stopSensing;
+      setStatus('live');
+      log('Sensor stream started', 'ok');
+    }
+
+    function stopSensing() {
+      active = false;
+      window.removeEventListener('devicemotion', handleMotion, true);
+      clearInterval(postInterval);
+
+      document.getElementById('startBtn').textContent = 'Start Sending Live Data';
+      document.getElementById('startBtn').className = 'btn btn-start';
+      document.getElementById('startBtn').onclick = startSensing;
+      setStatus('stopped');
+      log('Sensor stream stopped', 'warn');
+    }
+  </script>
+</body>
+</html>
