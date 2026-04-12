@@ -66,14 +66,15 @@ app = FastAPI(
 
 # CORS — allow everything (hackathon, we don't care)
 frontend_url = os.getenv("FRONTEND_URL", "*")
+from fastapi.middleware.cors import CORSMiddleware
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
 # Mount routers (no prefix — endpoints are named in the contract)
 app.include_router(pipeline_router)
 app.include_router(sensors_router)

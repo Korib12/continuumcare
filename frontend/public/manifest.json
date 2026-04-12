@@ -8,6 +8,8 @@
   "orientation": "portrait",
   "start_url": "/caregiver",
   "scope": "/",
+  
+  
   "icons": [
     {
       "src": "/icon-192.png",
@@ -22,4 +24,5 @@
       "purpose": "any maskable"
     }
   ]
+  
 }
