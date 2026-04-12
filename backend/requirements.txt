@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+anthropic
+groq
+pymongo
+motor
+python-dotenv
+httpx
+sse-starlette
