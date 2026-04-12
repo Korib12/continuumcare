@@ -5,7 +5,7 @@ const nextConfig = {
     return [
       {
         source: "/api/backend/:path*",
-        destination: "https://continuumcare-production.up.railway.app/:path*",
+        destination: `${process.env.NEXT_PUBLIC_API_URL}/:path*`,
       },
     ];
   },
