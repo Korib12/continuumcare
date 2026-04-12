@@ -79,14 +79,32 @@ export default function DashboardPage() {
     }
   }, []);
 
-  // Start SSE stream automatically if pipeline was started from landing
+  // Start SSE stream automatically if coming from landing page
   useEffect(() => {
     const raw = sessionStorage.getItem("cc_patient");
+    console.log("[dashboard] cc_patient raw:", raw);
     if (raw) {
-      setPhase("routing");
-      addLog("system", "System", "Connecting to pipeline stream...", "info");
-      const close = subscribeToStream(PATIENT_ID, makeCallbacks());
-      closeStreamRef.current = close;
+      try {
+        const parsed = JSON.parse(raw);
+        const input_text = parsed.input_text;
+        console.log("[dashboard] input_text:", input_text);
+        if (input_text) {
+          setPhase("routing");
+          addLog("system", "System", "Connecting to pipeline stream...", "info");
+          const close = subscribeToStream(PATIENT_ID, {
+            ...makeCallbacks(),
+            onConnected: async () => {
+              try {
+                await runPipeline({ patient_id: PATIENT_ID, input_text, roster: "medical" });
+                addLog("system", "System", "Pipeline started", "info");
+              } catch {
+                addLog("system", "System", "Failed to start pipeline", "error");
+              }
+            },
+          });
+          closeStreamRef.current = close;
+        }
+      } catch {}
     }
     return () => {
       closeStreamRef.current?.();
@@ -199,14 +217,24 @@ export default function DashboardPage() {
       .join("\n");
 
     try {
-      await runPipeline({ patient_id: PATIENT_ID, input_text, roster: "medical" });
-      addLog("system", "System", "Pipeline started", "info");
-      const close = subscribeToStream(PATIENT_ID, makeCallbacks());
+      const close = subscribeToStream(PATIENT_ID, {
+        ...makeCallbacks(),
+        onConnected: async () => {
+          try {
+            await runPipeline({ patient_id: PATIENT_ID, input_text, roster: "medical" });
+            addLog("system", "System", "Pipeline started", "info");
+          } catch (err) {
+            setInputError(err instanceof Error ? err.message : "Failed to start");
+            setPhase("input");
+          } finally {
+            setLoading(false);
+          }
+        },
+      });
       closeStreamRef.current = close;
     } catch (err) {
       setInputError(err instanceof Error ? err.message : "Failed to start");
       setPhase("input");
-    } finally {
       setLoading(false);
     }
   }

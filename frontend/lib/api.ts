@@ -8,6 +8,7 @@ import type {
 } from "./types";
 
 const BASE = "/api/backend";
+const STREAM_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 export async function runPipeline(req: PipelineRunRequest): Promise<void> {
   const res = await fetch(`${BASE}/pipeline/run`, {
@@ -22,6 +23,7 @@ export async function runPipeline(req: PipelineRunRequest): Promise<void> {
 }
 
 export interface StreamCallbacks {
+  onConnected?: () => void;
   onRouting?: (tasks: Task[]) => void;
   onAgentUpdate?: (agentId: string, status: string, message: string) => void;
   onConflict?: (message: string) => void;
@@ -37,8 +39,12 @@ export function subscribeToStream(
   patientId: string,
   callbacks: StreamCallbacks
 ): () => void {
-  const url = `${BASE}/pipeline/stream?patient_id=${encodeURIComponent(patientId)}`;
+  const url = `${STREAM_BASE}/pipeline/stream?patient_id=${encodeURIComponent(patientId)}`;
+  console.log("[subscribeToStream] connecting to", url);
   const es = new EventSource(url);
+  console.log("[subscribeToStream] EventSource readyState:", es.readyState);
+  es.onopen = () => console.log("[SSE] connection opened");
+  es.addEventListener("message", (event) => console.log("[SSE raw]", event.data));
 
   es.onmessage = (event) => {
     let parsed: { type: string; data: unknown };
@@ -48,7 +54,14 @@ export function subscribeToStream(
       return;
     }
 
+    console.log("[SSE event]", parsed.type, parsed.data);
+
     switch (parsed.type) {
+      case "connected": {
+        console.log("[SSE] connected — firing onConnected");
+        callbacks.onConnected?.();
+        break;
+      }
       case "routing": {
         const raw = parsed.data as {
           tasks?: Array<{
@@ -70,21 +83,21 @@ export function subscribeToStream(
       }
       case "agent_update": {
         const d = parsed.data as {
-          agent_id: string;
+          agent: string;
           status: string;
-          message: string;
+          output: string;
         };
-        callbacks.onAgentUpdate?.(d.agent_id, d.status, d.message);
+        callbacks.onAgentUpdate?.(d.agent, d.status, d.output ?? "");
         break;
       }
       case "conflict": {
-        const d = parsed.data as { message: string };
-        callbacks.onConflict?.(d.message);
+        const d = parsed.data as { description: string };
+        callbacks.onConflict?.(d.description);
         break;
       }
       case "conflict_resolved": {
-        const d = parsed.data as { message: string };
-        callbacks.onConflictResolved?.(d.message);
+        const d = parsed.data as { resolution: string };
+        callbacks.onConflictResolved?.(d.resolution);
         break;
       }
       case "approval_required": {
@@ -98,14 +111,15 @@ export function subscribeToStream(
         break;
       }
       case "sensor_alert": {
-        const d = parsed.data as { message: string };
-        callbacks.onSensorAlert?.(d.message);
+        const d = parsed.data as { alert_type: string; source: string };
+        callbacks.onSensorAlert?.(`${d.alert_type} from ${d.source}`);
         break;
       }
     }
   };
 
-  es.onerror = () => {
+  es.onerror = (e) => {
+    console.error("[SSE] error", e);
     callbacks.onError?.(new Error("SSE connection error"));
     es.close();
     callbacks.onClose?.();

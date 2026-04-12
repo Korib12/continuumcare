@@ -72,7 +72,7 @@ async def _run_pipeline(run_id: str, patient_id: str, input_text: str, roster: s
         for t in tasks:
             await broadcast_event(patient_id, {
                 "type": "agent_update",
-                "data": {"agent": t["name"], "status": "thinking"}
+                "data": {"agent": t["assigned_agent"], "status": "thinking", "output": t["name"]}
             })
 
         # Run clinical agents
@@ -116,9 +116,9 @@ async def _run_pipeline(run_id: str, patient_id: str, input_text: str, roster: s
             await broadcast_event(patient_id, {
                 "type": "agent_update",
                 "data": {
-                    "agent": task["name"],
+                    "agent": task["assigned_agent"],
                     "status": status,
-                    "output": output_text,
+                    "output": f"[{task['name']}] {output_text}",
                 }
             })
 

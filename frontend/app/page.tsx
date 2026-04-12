@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { runPipeline } from "@/lib/api";
 
 const PATIENT_ID = "demo_patient_001";
 
@@ -31,17 +30,11 @@ export default function LandingPage() {
 
     const input_text = contextParts.join("\n");
 
-    try {
-      await runPipeline({ patient_id: PATIENT_ID, input_text, roster: "medical" });
-      sessionStorage.setItem(
-        "cc_patient",
-        JSON.stringify({ name: patientName, age, diagnoses, medications, scenario })
-      );
-      router.push("/dashboard");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to start pipeline");
-      setLoading(false);
-    }
+    sessionStorage.setItem(
+      "cc_patient",
+      JSON.stringify({ name: patientName, age, diagnoses, medications, scenario, input_text })
+    );
+    router.push("/dashboard");
   }
 
   return (
