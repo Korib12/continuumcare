@@ -167,11 +167,13 @@ async def _run_pipeline(run_id: str, patient_id: str, input_text: str, roster: s
 
             decision = _approval_decisions.get(run_id, {"action": "approve"})
             if decision["action"] == "reject":
-                # Save rejection and stop
-                await pipeline_runs_col.update_one(
-                    {"run_id": run_id},
-                    {"$set": {"status": "rejected", "decision": decision}}
-                )
+                try:
+                    await pipeline_runs_col.update_one(
+                        {"run_id": run_id},
+                        {"$set": {"status": "rejected", "decision": decision}}
+                    )
+                except Exception:
+                    pass
                 return
 
             if decision["action"] == "modify" and decision.get("modified_text"):
@@ -182,17 +184,19 @@ async def _run_pipeline(run_id: str, patient_id: str, input_text: str, roster: s
         # 5. Build care plan
         care_plan = _build_care_plan(all_agent_outputs, patient_context, approved_output)
 
-        await care_plans_col.insert_one({
-            "run_id": run_id,
-            "patient_id": patient_id,
-            "care_plan": care_plan,
-            "created_at": datetime.now(timezone.utc).isoformat(),
-        })
-
-        await pipeline_runs_col.update_one(
-            {"run_id": run_id},
-            {"$set": {"status": "completed"}}
-        )
+        try:
+            await care_plans_col.insert_one({
+                "run_id": run_id,
+                "patient_id": patient_id,
+                "care_plan": care_plan,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            })
+            await pipeline_runs_col.update_one(
+                {"run_id": run_id},
+                {"$set": {"status": "completed"}}
+            )
+        except Exception as e:
+            print(f"[pipeline] MongoDB write failed, care plan still broadcast: {e}")
 
         await broadcast_event(patient_id, {
             "type": "output_ready",
@@ -283,14 +287,17 @@ class ApprovalRequest(BaseModel):
 async def start_pipeline(req: PipelineRunRequest):
     run_id = str(uuid.uuid4())
 
-    await pipeline_runs_col.insert_one({
-        "run_id": run_id,
-        "patient_id": req.patient_id,
-        "input_text": req.input_text,
-        "roster": req.roster,
-        "status": "running",
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    })
+    try:
+        await pipeline_runs_col.insert_one({
+            "run_id": run_id,
+            "patient_id": req.patient_id,
+            "input_text": req.input_text,
+            "roster": req.roster,
+            "status": "running",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        })
+    except Exception as e:
+        print(f"[pipeline/run] MongoDB unavailable, continuing without persistence: {e}")
 
     # Fire and forget — pipeline runs in background
     asyncio.create_task(_run_pipeline(run_id, req.patient_id, req.input_text, req.roster))
@@ -343,10 +350,13 @@ async def approve_pipeline(req: ApprovalRequest):
         "modified_text": req.modified_text,
     }
 
-    await pipeline_runs_col.update_one(
-        {"run_id": req.run_id},
-        {"$set": {"approval_action": req.action, "approval_time": datetime.now(timezone.utc).isoformat()}}
-    )
+    try:
+        await pipeline_runs_col.update_one(
+            {"run_id": req.run_id},
+            {"$set": {"approval_action": req.action, "approval_time": datetime.now(timezone.utc).isoformat()}}
+        )
+    except Exception:
+        pass
 
     event.set()  # Resume the paused pipeline
 

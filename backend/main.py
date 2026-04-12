@@ -41,7 +41,10 @@ async def seed_demo_patient():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
-    await seed_demo_patient()
+    try:
+        await seed_demo_patient()
+    except Exception as e:
+        print(f"[startup] MongoDB unavailable, skipping demo patient seed: {e}")
     sensor_task = asyncio.create_task(simulated_sensor_loop())
     print("[startup] Simulated sensor loop started.")
 

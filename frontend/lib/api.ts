@@ -7,7 +7,7 @@ import type {
   ApprovalPayload,
 } from "./types";
 
-const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const BASE = "/api/backend";
 
 export async function runPipeline(req: PipelineRunRequest): Promise<void> {
   const res = await fetch(`${BASE}/pipeline/run`, {
