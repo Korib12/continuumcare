@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>ContinuumCare - Caregiver</title>
+    <meta name="theme-color" content="#0A3D35">
+    <link rel="manifest" href="data:application/json;base64,ewogICJuYW1lIjogIkNvbnRpbnV1bUNhcmUgQ2FyZWdpdmVyIiwKICAic2hvcnRfbmFtZSI6ICJDYXJlZ2l2ZXIiLAogICJzdGFydF91cmwiOiAiLiIsCiAgImRpc3BsYXkiOiAic3RhbmRhbG9uZSIsCiAgImJhY2tncm91bmRfY29sb3IiOiAiIzBBM0QzNSIsCiAg"dGhlbWVfY29sb3IiOiAiIzBBM0QzNSIKfQ==">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: #f5f5f5;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            min-height: 100vh;
+        }
+        .header {
+            background: #0A3D35;
+            color: white;
+            padding: 15px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .logo {
+            font-size: 20px;
+            font-weight: 700;
+        }
+        .patient-info {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .patient-name {
+            font-size: 16px;
+        }
+        .status-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #2ECC71;
+            animation: pulse 2s infinite;
+        }
+        .status-dot.alert {
+            background: #E74C3C;
+            animation: pulse-fast 0.5s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.6; }
+        }
+        @keyframes pulse-fast {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .content {
+            padding: 20px;
+            max-width: 600px;
+            margin: 0 auto;
+        }
+        .card {
+            background: white;
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        .vitals-card {
+            text-align: center;
+        }
+        .bpm {
+            font-size: 64px;
+            font-weight: 700;
+            color: #0A3D35;
+        }
+        .bpm-label {
+            font-size: 18px;
+            color: #666;
+            margin-bottom: 15px;
+        }
+        .motion-pill {
+            display: inline-block;
+            padding: 8px 20px;
+            border-radius: 20px;
+            font-weight: 600;
+            font-size: 16px;
+        }
+        .motion-pill.still {
+            background: #2ECC71;
+            color: white;
+        }
+        .motion-pill.moving {
+            background: #3498DB;
+            color: white;
+        }
+        .motion-pill.alert {
+            background: #E74C3C;
+            color: white;
+            animation: pulse-fast 0.5s infinite;
+        }
+        .alert-banner {
+            display: none;
+            background: #E74C3C;
+            color: white;
+            padding: 20px;
+            border-radius: 12px;
+            text-align: center;
+            font-size: 18px;
+            font-weight: 700;
+            margin-bottom: 20px;
+            animation: pulse 1s infinite;
+        }
+        .approval-card {
+            display: none;
+            border-left: 4px solid #F39C12;
+        }
+        .approval-title {
+            font-size: 18px;
+            font-weight: 700;
+            color: #F39C12;
+            margin-bottom: 10px;
+        }
+        .recommendation {
+            color: #666;
+            margin-bottom: 15px;
+            line-height: 1.5;
+        }
+        .approval-buttons {
+            display: flex;
+            gap: 10px;
+        }
+        .btn {
+            flex: 1;
+            padding: 12px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .btn-approve {
+            background: #0A3D35;
+            color: white;
+        }
+        .btn-reject {
+            background: white;
+            color: #E74C3C;
+            border: 2px solid #E74C3C;
+        }
+        .log-section {
+            margin-top: 20px;
+        }
+        .log-title {
+            font-size: 18px;
+            font-weight: 700;
+            color: #333;
+            margin-bottom: 15px;
+        }
+        .log-item {
+            padding: 12px;
+            border-bottom: 1px solid #eee;
+            font-size: 14px;
+            color: #666;
+        }
+        .log-item:last-child {
+            border-bottom: none;
+        }
+        .log-time {
+            font-size: 12px;
+            color: #999;
+            margin-bottom: 4px;
+        }
+        .pwa-banner {
+            display: none;
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: #0A3D35;
+            color: white;
+            padding: 15px 20px;
+            text-align: center;
+            font-size: 16px;
+        }
+        .pwa-banner button {
+            background: #2ECC71;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 6px;
+            margin-left: 10px;
+            font-size: 14px;
+            cursor: pointer;
+        }
+        .connection-status {
+            font-size: 12px;
+            text-align: center;
+            padding: 8px;
+            border-radius: 6px;
+            margin-bottom: 10px;
+        }
+        .connection-status.connected {
+            background: rgba(46, 204, 113, 0.2);
+            color: #2ECC71;
+        }
+        .connection-status.disconnected {
+            background: rgba(231, 76, 60, 0.2);
+            color: #E74C3C;
+        }
+        .heart-rate-card {
+            margin-top: 10px;
+        }
+        .heart-rate-status {
+            font-size: 12px;
+            margin-top: 10px;
+            padding: 8px;
+            border-radius: 6px;
+        }
+        .heart-rate-status.connected {
+            background: rgba(46, 204, 113, 0.2);
+            color: #2ECC71;
+        }
+        .heart-rate-status.disconnected {
+            background: rgba(231, 76, 60, 0.2);
+            color: #E74C3C;
+        }
+        .heart-rate-status.unavailable {
+            background: rgba(149, 165, 166, 0.2);
+            color: #95A5A6;
+        }
+        .heart-rate-controls {
+            margin-top: 15px;
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+        }
+        .heart-rate-btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        .heart-rate-btn.start {
+            background: #2ECC71;
+            color: white;
+        }
+        .heart-rate-btn.stop {
+            background: #E74C3C;
+            color: white;
+        }
+        .heart-rate-btn:disabled {
+            background: #95A5A6;
+            cursor: not-allowed;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="logo">ContinuumCare</div>
+        <div class="patient-info">
+            <span class="patient-name">Demo Patient</span>
+            <div class="status-dot" id="statusDot"></div>
+        </div>
+    </div>
+    
+    <div class="content">
+        <div class="connection-status connected" id="connectionStatus">Backend connected</div>
+        <div class="alert-banner" id="alertBanner"></div>
+        
+        <div class="card vitals-card">
+            <div class="bpm" id="bpmValue">--</div>
+            <div class="bpm-label">BPM</div>
+            <div class="motion-pill still" id="motionPill">Still</div>
+            <div class="heart-rate-status unavailable" id="heartRateStatus">Heart rate sensor unavailable</div>
+            <div class="heart-rate-controls">
+                <button class="heart-rate-btn start" id="startHeartRateBtn" disabled>Start Watch HR</button>
+                <button class="heart-rate-btn stop" id="stopHeartRateBtn" disabled>Stop Watch HR</button>
+            </div>
+        </div>
+        
+        <div class="card approval-card" id="approvalCard">
+            <div class="approval-title">Clinician Approval Required</div>
+            <div class="recommendation" id="recommendationText"></div>
+            <div class="approval-buttons">
+                <button class="btn btn-approve" id="approveBtn">Approve</button>
+                <button class="btn btn-reject" id="rejectBtn">Reject</button>
+            </div>
+        </div>
+        
+        <div class="log-section">
+            <div class="log-title">Recent Activity</div>
+            <div id="activityLog"></div>
+        </div>
+    </div>
+    
+    <div class="pwa-banner" id="pwaBanner">
+        Add to Home Screen for best experience
+        <button onclick="dismissPWA()">Got it</button>
+    </div>
+
+    <script>
+        const API = 'http://localhost:8000';
+        const PATIENT_ID = 'demo_patient_001';
+        
+        let activityLog = [];
+        let currentRunId = null;
+        let audioContext = null;
+        let backendConnected = true;
+        
+        // Heart rate sensor variables
+        let heartRateSensor = null;
+        let heartRateActive = false;
+        let heartRatePermissionGranted = false;
+        
+        function playAlertSound() {
+            if (!audioContext) {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            
+            const oscillator = audioContext.createOscillator();
+            const gainNode = audioContext.createGain();
+            
+            oscillator.connect(gainNode);
+            gainNode.connect(audioContext.destination);
+            
+            oscillator.frequency.value = 440;
+            oscillator.type = 'sine';
+            
+            gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.3);
+            
+            oscillator.start(audioContext.currentTime);
+            oscillator.stop(audioContext.currentTime + 0.3);
+        }
+        
+        function formatTime(date) {
+            return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        }
+        
+        function addLogEntry(description) {
+            activityLog.unshift({
+                time: new Date(),
+                description: description
+            });
+            
+            if (activityLog.length > 5) {
+                activityLog.pop();
+            }
+            
+            renderActivityLog();
+        }
+        
+        function renderActivityLog() {
+            const container = document.getElementById('activityLog');
+            container.innerHTML = activityLog.map(entry => `
+                <div class="log-item">
+                    <div class="log-time">${formatTime(entry.time)}</div>
+                    <div>${entry.description}</div>
+                </div>
+            `).join('');
+        }
+        
+        function updateMotionPill(motionStatus) {
+            const pill = document.getElementById('motionPill');
+            pill.className = 'motion-pill';
+            
+            if (motionStatus === 'Still') {
+                pill.classList.add('still');
+                pill.textContent = 'Still';
+            } else if (motionStatus === 'Moving') {
+                pill.classList.add('moving');
+                pill.textContent = 'Moving';
+            } else if (motionStatus === 'Alert') {
+                pill.classList.add('alert');
+                pill.textContent = 'ALERT';
+            }
+        }
+        
+        async function pollSensorData() {
+            try {
+                const response = await fetch(`${API}/sensors/latest/${PATIENT_ID}`);
+                const data = await response.json();
+                
+                document.getElementById('bpmValue').textContent = data.heart_rate || '--';
+                
+                updateMotionPill(data.motion_status || 'Still');
+                
+                const statusDot = document.getElementById('statusDot');
+                const alertBanner = document.getElementById('alertBanner');
+                
+                if (data.alert_active) {
+                    statusDot.classList.add('alert');
+                    alertBanner.style.display = 'block';
+                    alertBanner.textContent = `PATIENT ALERT — ${data.motion_status}`;
+                    playAlertSound();
+                } else {
+                    statusDot.classList.remove('alert');
+                    alertBanner.style.display = 'none';
+                }
+                
+                if (data.last_reading) {
+                    const reading = data.last_reading;
+                    let description = '';
+                    
+                    if (reading.type === 'motion') {
+                        description = `Motion detected — magnitude ${reading.magnitude?.toFixed(1) || 'N/A'}`;
+                    } else if (reading.type === 'alert') {
+                        if (reading.alert_type === 'SPEECH_DISTRESS') {
+                            description = `Speech alert — keyword: ${reading.keyword}`;
+                        } else if (reading.alert_type === 'FACIAL_DISTRESS') {
+                            description = `Facial alert — expression: ${reading.expression}`;
+                        } else {
+                            description = `Alert — ${reading.alert_type}`;
+                        }
+                    }
+                    
+                    if (description) {
+                        addLogEntry(description);
+                    }
+                }
+                
+                if (data.run_id) {
+                    currentRunId = data.run_id;
+                }
+                
+                if (data.pending_approval) {
+                    document.getElementById('approvalCard').style.display = 'block';
+                    document.getElementById('recommendationText').textContent = data.recommendation || 'Pending clinician review';
+                } else {
+                    document.getElementById('approvalCard').style.display = 'none';
+                }
+                
+            } catch (e) {
+                if (backendConnected) {
+                    backendConnected = false;
+                    updateConnectionStatus();
+                }
+            }
+        }
+        
+        async function handleApproval(action) {
+            if (!currentRunId) {
+                alert('No run ID available');
+                return;
+            }
+            
+            try {
+                await fetch(`${API}/pipeline/approve`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        patient_id: PATIENT_ID,
+                        run_id: currentRunId,
+                        action: action
+                    })
+                });
+                
+                addLogEntry(`Approval ${action === 'approve' ? 'granted' : 'rejected'}`);
+                document.getElementById('approvalCard').style.display = 'none';
+            } catch (e) {
+                // Silently handle approval errors
+            }
+        }
+        
+        document.getElementById('approveBtn').addEventListener('click', () => handleApproval('approve'));
+        document.getElementById('rejectBtn').addEventListener('click', () => handleApproval('reject'));
+        
+        function dismissPWA() {
+            document.getElementById('pwaBanner').style.display = 'none';
+            localStorage.setItem('pwa-dismissed', 'true');
+        }
+        
+        function checkPWA() {
+            if (!window.matchMedia('(display-mode: standalone)').matches && 
+                !localStorage.getItem('pwa-dismissed')) {
+                document.getElementById('pwaBanner').style.display = 'block';
+            }
+        }
+        
+        checkPWA();
+        
+        testBackendConnection();
+        pollSensorData();
+        setInterval(pollSensorData, 5000);
+        
+        addLogEntry('Caregiver monitor started');
+        
+        function updateConnectionStatus() {
+            const status = document.getElementById('connectionStatus');
+            if (backendConnected) {
+                status.className = 'connection-status connected';
+                status.textContent = 'Backend connected';
+            } else {
+                status.className = 'connection-status disconnected';
+                status.textContent = 'Backend unreachable - showing cached data';
+            }
+        }
+        
+        async function testBackendConnection() {
+            try {
+                const response = await fetch(`${API}/sensors/latest/${PATIENT_ID}`, {
+                    method: 'GET',
+                    signal: AbortSignal.timeout(3000)
+                });
+                if (response.ok) {
+                    backendConnected = true;
+                    updateConnectionStatus();
+                }
+            } catch (e) {
+                backendConnected = false;
+                updateConnectionStatus();
+            }
+        }
+        
+        // ============================================
+        // GALAXY WATCH 7 HEART RATE MONITORING
+        // ============================================
+        
+        function checkSecureContext() {
+            if (window.isSecureContext) {
+                return true;
+            }
+            
+            updateHeartRateStatus('unavailable', 'HTTPS required - Heart rate sensor only works in secure context');
+            return false;
+        }
+        
+        async function checkHeartRatePermission() {
+            if (!navigator.permissions) {
+                updateHeartRateStatus('unavailable', 'Permissions API not supported');
+                return false;
+            }
+            
+            try {
+                const result = await navigator.permissions.query({ name: 'heart-rate' });
+                
+                if (result.state === 'granted') {
+                    heartRatePermissionGranted = true;
+                    updateHeartRateStatus('connected', 'Heart rate permission granted');
+                    return true;
+                } else if (result.state === 'prompt') {
+                    // Need to request permission
+                    return false;
+                } else {
+                    updateHeartRateStatus('unavailable', 'Heart rate permission denied');
+                    return false;
+                }
+            } catch (e) {
+                // Permission name might not be supported, try alternative
+                console.log('heart-rate permission query failed, trying fallback:', e);
+                return false;
+            }
+        }
+        
+        async function requestHeartRatePermission() {
+            if (!navigator.permissions) {
+                alert('Permissions API not supported on this device');
+                return false;
+            }
+            
+            try {
+                const result = await navigator.permissions.request({ name: 'heart-rate' });
+                heartRatePermissionGranted = result.state === 'granted';
+                
+                if (heartRatePermissionGranted) {
+                    updateHeartRateStatus('connected', 'Heart rate permission granted');
+                    return true;
+                } else {
+                    updateHeartRateStatus('unavailable', 'Heart rate permission denied');
+                    return false;
+                }
+            } catch (e) {
+                // Some browsers don't support request(), permission is granted on first use
+                console.log('Permission request failed, will try on sensor start:', e);
+                return true; // Try anyway
+            }
+        }
+        
+        function updateHeartRateStatus(status, message) {
+            const statusEl = document.getElementById('heartRateStatus');
+            statusEl.className = `heart-rate-status ${status}`;
+            statusEl.textContent = message;
+            
+            const startBtn = document.getElementById('startHeartRateBtn');
+            const stopBtn = document.getElementById('stopHeartRateBtn');
+            
+            if (status === 'connected') {
+                startBtn.disabled = false;
+                stopBtn.disabled = true;
+            } else if (status === 'unavailable') {
+                startBtn.disabled = true;
+                stopBtn.disabled = true;
+            } else {
+                startBtn.disabled = heartRateActive;
+                stopBtn.disabled = !heartRateActive;
+            }
+        }
+        
+        function createHeartRateSensor() {
+            // Try HeartRateSensor from Generic Sensor API
+            if ('HeartRateSensor' in window) {
+                try {
+                    const sensor = new HeartRateSensor({ frequency: 1 });
+                    return { sensor, type: 'HeartRateSensor' };
+                } catch (e) {
+                    console.log('HeartRateSensor creation failed:', e);
+                }
+            }
+            
+            // Fallback: Try using Sensor base class with heart rate type
+            if ('Sensor' in window) {
+                try {
+                    const sensor = new Sensor({ type: 'heart-rate', frequency: 1 });
+                    return { sensor, type: 'Sensor-fallback' };
+                } catch (e) {
+                    console.log('Sensor fallback creation failed:', e);
+                }
+            }
+            
+            return null;
+        }
+        
+        async function startHeartRateMonitoring() {
+            if (!checkSecureContext()) {
+                alert('Heart rate monitoring requires HTTPS (secure context). Please use a secure connection.');
+                return;
+            }
+            
+            if (heartRateActive) {
+                return;
+            }
+            
+            // Check/request permission first
+            if (!heartRatePermissionGranted) {
+                const granted = await requestHeartRatePermission();
+                if (!granted) {
+                    return;
+                }
+            }
+            
+            const sensorInfo = createHeartRateSensor();
+            
+            if (!sensorInfo) {
+                updateHeartRateStatus('unavailable', 'Heart rate sensor not supported on this device');
+                alert('Heart rate sensor not supported. This feature requires a Galaxy Watch 7 paired with this device via Wear OS.');
+                return;
+            }
+            
+            heartRateSensor = sensorInfo.sensor;
+            
+            heartRateSensor.addEventListener('reading', () => {
+                const heartRate = heartRateSensor.heartRate || heartRateSensor.readings?.heartRate;
+                if (heartRate !== undefined) {
+                    document.getElementById('bpmValue').textContent = Math.round(heartRate);
+                    updateHeartRateStatus('connected', `Live: ${Math.round(heartRate)} BPM`);
+                }
+            });
+            
+            heartRateSensor.addEventListener('error', (event) => {
+                console.error('Heart rate sensor error:', event.error);
+                if (event.error.name === 'NotAllowedError') {
+                    updateHeartRateStatus('unavailable', 'Permission denied');
+                } else if (event.error.name === 'NotReadableError') {
+                    updateHeartRateStatus('disconnected', 'Sensor not readable - check watch connection');
+                } else {
+                    updateHeartRateStatus('disconnected', `Sensor error: ${event.error.name}`);
+                }
+                stopHeartRateMonitoring();
+            });
+            
+            try {
+                await heartRateSensor.start();
+                heartRateActive = true;
+                updateHeartRateStatus('connected', 'Heart rate monitoring active');
+                addLogEntry('Heart rate sensor started (Galaxy Watch 7)');
+            } catch (e) {
+                console.error('Failed to start heart rate sensor:', e);
+                updateHeartRateStatus('unavailable', 'Failed to start sensor');
+                if (e.name === 'SecurityError') {
+                    alert('Security error: Make sure this page is served over HTTPS');
+                } else if (e.name === 'NotAllowedError') {
+                    alert('Permission denied. Please grant heart rate access.');
+                }
+            }
+        }
+        
+        function stopHeartRateMonitoring() {
+            if (heartRateSensor && heartRateActive) {
+                try {
+                    heartRateSensor.stop();
+                } catch (e) {
+                    console.error('Error stopping sensor:', e);
+                }
+            }
+            
+            heartRateActive = false;
+            updateHeartRateStatus('disconnected', 'Heart rate monitoring stopped');
+            addLogEntry('Heart rate sensor stopped');
+        }
+        
+        // Initialize heart rate sensor on page load
+        async function initializeHeartRateSensor() {
+            if (!checkSecureContext()) {
+                return;
+            }
+            
+            // Check if sensor is available
+            const sensorInfo = createHeartRateSensor();
+            
+            if (sensorInfo) {
+                await checkHeartRatePermission();
+                updateHeartRateStatus('connected', 'Heart rate sensor ready');
+            } else {
+                updateHeartRateStatus('unavailable', 'Heart rate sensor not supported (requires Galaxy Watch 7)');
+            }
+        }
+        
+        // Event listeners for heart rate controls
+        document.getElementById('startHeartRateBtn').addEventListener('click', startHeartRateMonitoring);
+        document.getElementById('stopHeartRateBtn').addEventListener('click', stopHeartRateMonitoring);
+        
+        // Initialize heart rate sensor on page load
+        initializeHeartRateSensor();
+    </script>
+
+    <!--
+    TESTING INSTRUCTIONS:
+    1. Open this file in Android Chrome on a second phone
+    2. Tap browser menu → "Add to Home Screen" for PWA experience
+    3. Leave the page open while sensor.html fires alerts on the patient phone
+    4. Watch for real-time updates: BPM changes, motion status, alert banners
+    5. When alerts fire, you should see red banner and hear a beep
+    6. Activity log will show last 5 sensor events with timestamps
+    
+    GALAXY WATCH 7 HEART RATE MONITORING:
+    7. Pair your Galaxy Watch 7 with this Android phone via Wear OS
+    8. Ensure this page is served over HTTPS (required for Generic Sensor API)
+    9. Tap "Start Watch HR" to begin heart rate monitoring from the watch
+    10. Live BPM will display in the vitals card
+    11. Tap "Stop Watch HR" to conserve watch battery when not needed
+    12. If sensor is unavailable, ensure watch is paired and Wear OS is updated
+    -->
+</body>
+</html>

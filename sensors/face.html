@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>ContinuumCare - Face Monitor</title>
+    <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: #0A3D35;
+            color: white;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        .container {
+            width: 100%;
+            max-width: 600px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        #startBtn {
+            display: block;
+            margin: 50% auto;
+            background: #1E9B8A;
+            color: white;
+            border: none;
+            padding: 20px 40px;
+            font-size: 18px;
+            border-radius: 12px;
+            cursor: pointer;
+        }
+        .monitoring-ui {
+            display: none;
+        }
+        .video-container {
+            width: 100%;
+            height: 60vh;
+            background: #000;
+            border-radius: 12px;
+            overflow: hidden;
+            margin-bottom: 20px;
+            position: relative;
+        }
+        #video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        .info-panel {
+            background: rgba(255,255,255,0.1);
+            padding: 20px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+        }
+        .expression-label {
+            font-size: 24px;
+            font-weight: 700;
+            margin-bottom: 10px;
+        }
+        .confidence-bar {
+            width: 100%;
+            height: 8px;
+            background: rgba(255,255,255,0.2);
+            border-radius: 4px;
+            overflow: hidden;
+            margin-bottom: 15px;
+        }
+        .confidence-fill {
+            height: 100%;
+            background: #2ECC71;
+            transition: width 0.3s;
+        }
+        .status-text {
+            font-size: 16px;
+            color: rgba(255,255,255,0.8);
+        }
+        .alert-banner {
+            display: none;
+            background: #E74C3C;
+            padding: 20px;
+            border-radius: 12px;
+            font-size: 18px;
+            font-weight: 700;
+            text-align: center;
+            margin-bottom: 20px;
+            animation: pulse 1s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.7; }
+        }
+        .warning-banner {
+            display: none;
+            background: #F39C12;
+            padding: 15px;
+            border-radius: 12px;
+            font-size: 16px;
+            text-align: center;
+        }
+        .connection-status {
+            font-size: 12px;
+            margin-top: 10px;
+            padding: 8px;
+            border-radius: 6px;
+            text-align: center;
+        }
+        .connection-status.connected {
+            background: rgba(46, 204, 113, 0.2);
+            color: #2ECC71;
+        }
+        .connection-status.disconnected {
+            background: rgba(231, 76, 60, 0.2);
+            color: #E74C3C;
+        }
+        .fallback-btn {
+            display: none;
+            margin: 20px auto;
+            background: #E74C3C;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            font-size: 16px;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <button id="startBtn">Start Camera</button>
+        
+        <div class="monitoring-ui" id="monitoringUI">
+            <div class="video-container">
+                <video id="video" autoplay muted playsinline></video>
+            </div>
+            
+            <div class="info-panel">
+                <div class="expression-label" id="expressionLabel">Loading...</div>
+                <div class="confidence-bar">
+                    <div class="confidence-fill" id="confidenceFill"></div>
+                </div>
+                <div class="status-text" id="statusText">Initializing...</div>
+                <div class="connection-status connected" id="connectionStatus">Backend connected</div>
+            </div>
+            
+            <div class="alert-banner" id="alertBanner">DISTRESS DETECTED</div>
+            <div class="warning-banner" id="warningBanner">No face in frame</div>
+            <button class="fallback-btn" id="fallbackBtn">Simulate Distress (Demo)</button>
+        </div>
+    </div>
+
+    <script>
+        const API = 'http://localhost:8000';
+        const PATIENT_ID = 'demo_patient_001';
+        
+        let video;
+        let detectionInterval;
+        let alertCooldown = false;
+        let noFaceTimer = null;
+        let modelsLoaded = false;
+        let backendConnected = true;
+        
+        const distressExpressions = ['sad', 'fearful', 'angry', 'disgusted'];
+        const DISTRESS_THRESHOLD = 0.65;
+        
+        async function initCamera() {
+            try {
+                video = document.getElementById('video');
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: 'user' }
+                });
+                video.srcObject = stream;
+                await video.play();
+                return true;
+            } catch (e) {
+                console.error('Camera error:', e);
+                document.getElementById('statusText').textContent = 'Camera access denied';
+                document.getElementById('fallbackBtn').style.display = 'block';
+                return false;
+            }
+        }
+        
+        async function loadModels() {
+            try {
+                await faceapi.nets.tinyFaceDetector.loadFromUri('https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model');
+                await faceapi.nets.faceExpressionNet.loadFromUri('https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model');
+                modelsLoaded = true;
+                document.getElementById('statusText').textContent = 'Models loaded, starting detection...';
+                return true;
+            } catch (e) {
+                document.getElementById('statusText').textContent = 'Model load failed - use fallback button';
+                document.getElementById('fallbackBtn').style.display = 'block';
+                return false;
+            }
+        }
+        
+        function startDetection() {
+            detectionInterval = setInterval(async () => {
+                if (!modelsLoaded) return;
+                
+                const detections = await faceapi.detectSingleFace(
+                    video, 
+                    new faceapi.TinyFaceDetectorOptions()
+                ).withFaceExpressions();
+                
+                if (detections) {
+                    clearTimeout(noFaceTimer);
+                    document.getElementById('warningBanner').style.display = 'none';
+                    
+                    const expressions = detections.expressions;
+                    const sorted = Object.entries(expressions).sort((a, b) => b[1] - a[1]);
+                    const topExpression = sorted[0];
+                    const expression = topExpression[0];
+                    const confidence = topExpression[1];
+                    
+                    document.getElementById('expressionLabel').textContent = expression.charAt(0).toUpperCase() + expression.slice(1);
+                    document.getElementById('confidenceFill').style.width = `${confidence * 100}%`;
+                    document.getElementById('confidenceFill').style.background = 
+                        distressExpressions.includes(expression) ? '#E74C3C' : '#2ECC71';
+                    
+                    if (distressExpressions.includes(expression) && confidence > DISTRESS_THRESHOLD && !alertCooldown) {
+                        triggerDistressAlert(expression, confidence);
+                    }
+                } else {
+                    if (!noFaceTimer) {
+                        noFaceTimer = setTimeout(() => {
+                            document.getElementById('warningBanner').style.display = 'block';
+                            document.getElementById('expressionLabel').textContent = 'No face';
+                            document.getElementById('confidenceFill').style.width = '0%';
+                        }, 10000);
+                    }
+                }
+            }, 1000);
+        }
+        
+        function triggerDistressAlert(expression, confidence) {
+            alertCooldown = true;
+            
+            const banner = document.getElementById('alertBanner');
+            banner.style.display = 'block';
+            banner.textContent = `DISTRESS DETECTED — ${expression.charAt(0).toUpperCase() + expression.slice(1)}`;
+            
+            fetch(`${API}/sensors/phone`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    patient_id: PATIENT_ID,
+                    type: 'alert',
+                    alert_type: 'FACIAL_DISTRESS',
+                    expression: expression,
+                    confidence: confidence
+                })
+            }).catch(e => {
+                if (backendConnected) {
+                    backendConnected = false;
+                    updateConnectionStatus();
+                }
+            });
+            
+            setTimeout(() => {
+                alertCooldown = false;
+                banner.style.display = 'none';
+            }, 20000);
+        }
+        
+        function simulateDistress() {
+            triggerDistressAlert('sad', 0.8);
+        }
+        
+        document.getElementById('startBtn').addEventListener('click', async () => {
+            document.getElementById('startBtn').style.display = 'none';
+            document.getElementById('monitoringUI').style.display = 'block';
+            
+            const cameraOk = await initCamera();
+            if (cameraOk) {
+                testBackendConnection();
+                const modelsOk = await loadModels();
+                if (modelsOk) {
+                    startDetection();
+                }
+            }
+        });
+        
+        document.getElementById('fallbackBtn').addEventListener('click', simulateDistress);
+        
+        function updateConnectionStatus() {
+            const status = document.getElementById('connectionStatus');
+            if (backendConnected) {
+                status.className = 'connection-status connected';
+                status.textContent = 'Backend connected';
+            } else {
+                status.className = 'connection-status disconnected';
+                status.textContent = 'Backend unreachable - working in demo mode';
+            }
+        }
+        
+        async function testBackendConnection() {
+            try {
+                const response = await fetch(`${API}/sensors/latest/${PATIENT_ID}`, {
+                    method: 'GET',
+                    signal: AbortSignal.timeout(3000)
+                });
+                if (response.ok) {
+                    backendConnected = true;
+                    updateConnectionStatus();
+                }
+            } catch (e) {
+                backendConnected = false;
+                updateConnectionStatus();
+            }
+        }
+    </script>
+
+    <!--
+    TESTING INSTRUCTIONS:
+    1. Open this file in Android Chrome
+    2. Tap "Start Camera" button
+    3. Allow camera permissions when prompted
+    4. Point camera at your face
+    5. Make an exaggerated sad or scared face
+    6. Hold the expression for 2 seconds to trigger distress detection
+    7. If models fail to load, use the red "Simulate Distress" button for demo
+    -->
+</body>
+</html>

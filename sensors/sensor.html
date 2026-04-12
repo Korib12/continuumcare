@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>ContinuumCare - Patient Monitor</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: #0A3D35;
+            color: white;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .container {
+            text-align: center;
+            width: 100%;
+            max-width: 400px;
+        }
+        #activateBtn {
+            background: #1E9B8A;
+            color: white;
+            border: none;
+            padding: 20px 40px;
+            font-size: 18px;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        #activateBtn:hover {
+            background: #25B89F;
+        }
+        .monitoring-ui {
+            display: none;
+        }
+        .circle {
+            width: 120px;
+            height: 120px;
+            border-radius: 50%;
+            background: #2ECC71;
+            margin: 0 auto 20px;
+            animation: pulse 2s infinite;
+        }
+        .circle.alert {
+            background: #F39C12;
+            animation: pulse-fast 0.5s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.1); opacity: 0.8; }
+        }
+        @keyframes pulse-fast {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.15); opacity: 0.7; }
+        }
+        .status {
+            font-size: 24px;
+            font-weight: 600;
+            margin-bottom: 30px;
+        }
+        .readout {
+            background: rgba(255,255,255,0.1);
+            padding: 20px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+        }
+        .readout-item {
+            margin: 10px 0;
+            font-size: 16px;
+        }
+        .readout-value {
+            font-weight: 700;
+            color: #2ECC71;
+        }
+        .connection-status {
+            font-size: 12px;
+            margin-top: 10px;
+            padding: 8px;
+            border-radius: 6px;
+        }
+        .connection-status.connected {
+            background: rgba(46, 204, 113, 0.2);
+            color: #2ECC71;
+        }
+        .connection-status.disconnected {
+            background: rgba(231, 76, 60, 0.2);
+            color: #E74C3C;
+        }
+        .speech-toggle {
+            margin-top: 15px;
+            padding: 12px 24px;
+            background: rgba(255,255,255,0.1);
+            border: 2px solid #2ECC71;
+            color: white;
+            border-radius: 8px;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        .speech-toggle.active {
+            background: #2ECC71;
+            border-color: #2ECC71;
+        }
+        .speech-toggle.inactive {
+            border-color: #E74C3C;
+            color: #E74C3C;
+        }
+        .alert-banner {
+            display: none;
+            background: #E74C3C;
+            padding: 20px;
+            border-radius: 12px;
+            font-size: 18px;
+            font-weight: 700;
+            animation: slide-up 0.3s ease;
+        }
+        @keyframes slide-up {
+            from { transform: translateY(100%); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <button id="activateBtn">Activate Monitoring</button>
+        
+        <div class="monitoring-ui" id="monitoringUI">
+            <div class="circle" id="statusCircle"></div>
+            <div class="status">Monitoring active</div>
+            
+            <div class="readout">
+                <div class="readout-item">Magnitude: <span class="readout-value" id="magnitudeValue">--</span></div>
+                <div class="readout-item">Detection: <span class="readout-value" id="detectionStatus">Normal</span></div>
+                <div class="connection-status connected" id="connectionStatus">Backend connected</div>
+                <button class="speech-toggle inactive" id="speechToggle">Enable Speech Detection</button>
+            </div>
+            
+            <div class="alert-banner" id="alertBanner"></div>
+        </div>
+    </div>
+
+    <script>
+        const API = 'http://localhost:8000';
+        const PATIENT_ID = 'demo_patient_001';
+        
+        let motionActive = false;
+        let speechActive = false;
+        let stillCount = 0;
+        let lastMagnitude = 0;
+        let alertCooldown = false;
+        let speechCooldown = false;
+        let motionInterval = null;
+        let backendConnected = true;
+        let fetchErrorLogged = false;
+        let recognitionInstance = null;
+        let speechRestartTimeout = null;
+        
+        const keywords = ["help", "pain", "hurts", "chest", "dizzy", "fallen", "can't breathe", "emergency"];
+        
+        async function requestMotionPermission() {
+            if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+                try {
+                    const permission = await DeviceMotionEvent.requestPermission();
+                    return permission === 'granted';
+                } catch (e) {
+                    console.error('Motion permission error:', e);
+                    return false;
+                }
+            }
+            return true;
+        }
+        
+        function startMotionDetection() {
+            window.addEventListener('devicemotion', handleMotion);
+            motionInterval = setInterval(() => {
+                if (motionActive) {
+                    postMotionData();
+                }
+            }, 2000);
+            motionActive = true;
+        }
+        
+        function handleMotion(event) {
+            if (!event.accelerationIncludingGravity) return;
+            
+            const ax = event.accelerationIncludingGravity.x || 0;
+            const ay = event.accelerationIncludingGravity.y || 0;
+            const az = event.accelerationIncludingGravity.z || 0;
+            
+            const magnitude = Math.sqrt(ax*ax + ay*ay + az*az);
+            lastMagnitude = magnitude;
+            
+            document.getElementById('magnitudeValue').textContent = magnitude.toFixed(2);
+            
+            if (magnitude > 9.0 && magnitude < 10.5) {
+                stillCount++;
+            } else {
+                stillCount = 0;
+            }
+            
+            if (alertCooldown) return;
+            
+            let alertType = null;
+            
+            if (magnitude > 25 || magnitude < 2.5) {
+                alertType = 'FALL_DETECTED';
+            } else if (stillCount > 60 && magnitude > 13) {
+                alertType = 'WANDERING_DETECTED';
+            }
+            
+            if (alertType) {
+                triggerAlert(alertType, magnitude);
+            }
+        }
+        
+        function triggerAlert(alertType, magnitude) {
+            alertCooldown = true;
+            
+            const circle = document.getElementById('statusCircle');
+            const banner = document.getElementById('alertBanner');
+            const status = document.getElementById('detectionStatus');
+            
+            circle.classList.add('alert');
+            banner.style.display = 'block';
+            status.textContent = 'ALERT';
+            
+            if (alertType === 'FALL_DETECTED') {
+                banner.textContent = 'FALL DETECTED — alerting care team';
+            } else if (alertType === 'WANDERING_DETECTED') {
+                banner.textContent = 'WANDERING DETECTED — alerting care team';
+            }
+            
+            fetch(`${API}/sensors/phone`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    patient_id: PATIENT_ID,
+                    type: 'alert',
+                    alert_type: alertType,
+                    magnitude: magnitude
+                })
+            }).catch(e => {
+                if (backendConnected) {
+                    backendConnected = false;
+                    updateConnectionStatus();
+                }
+            });
+            
+            setTimeout(() => {
+                alertCooldown = false;
+                circle.classList.remove('alert');
+                banner.style.display = 'none';
+                status.textContent = 'Normal';
+            }, 15000);
+        }
+        
+        function postMotionData() {
+            const data = {
+                patient_id: PATIENT_ID,
+                type: 'motion',
+                magnitude: lastMagnitude
+            };
+            
+            if (lastMagnitude > 25 || lastMagnitude < 2.5) {
+                data.fall = true;
+            }
+            if (stillCount > 60 && lastMagnitude > 13) {
+                data.wandering = true;
+            }
+            
+            fetch(`${API}/sensors/phone`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data)
+            }).catch(e => {
+                if (backendConnected) {
+                    backendConnected = false;
+                    updateConnectionStatus();
+                }
+            });
+        }
+        
+        function startSpeechDetection() {
+            if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+                console.log('Speech recognition not supported');
+                return;
+            }
+            
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            recognitionInstance = new SpeechRecognition();
+            
+            recognitionInstance.continuous = true;
+            recognitionInstance.interimResults = true;
+            recognitionInstance.lang = 'en-US';
+            
+            recognitionInstance.onresult = (event) => {
+                const transcript = event.results[event.results.length - 1][0].transcript.toLowerCase();
+                
+                for (const keyword of keywords) {
+                    if (transcript.includes(keyword)) {
+                        if (!speechCooldown) {
+                            triggerSpeechAlert(keyword);
+                        }
+                        break;
+                    }
+                }
+            };
+            
+            recognitionInstance.onend = () => {
+                // Don't auto-restart - let user toggle manually
+                speechActive = false;
+                updateSpeechToggleUI();
+            };
+            
+            recognitionInstance.onerror = (e) => {
+                if (e.error !== 'no-speech' && e.error !== 'aborted') {
+                    console.error('Speech recognition error:', e);
+                }
+                speechActive = false;
+                updateSpeechToggleUI();
+            };
+            
+            try {
+                recognitionInstance.start();
+                speechActive = true;
+                updateSpeechToggleUI();
+            } catch (e) {
+                console.error('Failed to start speech recognition:', e);
+                speechActive = false;
+                updateSpeechToggleUI();
+            }
+        }
+        
+        function stopSpeechDetection() {
+            if (recognitionInstance) {
+                try {
+                    recognitionInstance.stop();
+                } catch (e) {
+                    // Already stopped
+                }
+            }
+            speechActive = false;
+            updateSpeechToggleUI();
+        }
+        
+        function toggleSpeechDetection() {
+            if (speechActive) {
+                stopSpeechDetection();
+            } else {
+                startSpeechDetection();
+            }
+        }
+        
+        function updateSpeechToggleUI() {
+            const btn = document.getElementById('speechToggle');
+            if (speechActive) {
+                btn.className = 'speech-toggle active';
+                btn.textContent = 'Speech Detection ON';
+            } else {
+                btn.className = 'speech-toggle inactive';
+                btn.textContent = 'Enable Speech Detection';
+            }
+        }
+        
+        function triggerSpeechAlert(keyword) {
+            speechCooldown = true;
+            
+            const circle = document.getElementById('statusCircle');
+            const banner = document.getElementById('alertBanner');
+            const status = document.getElementById('detectionStatus');
+            
+            circle.classList.add('alert');
+            banner.style.display = 'block';
+            banner.textContent = `DISTRESS DETECTED — "${keyword}"`;
+            status.textContent = 'ALERT';
+            
+            fetch(`${API}/sensors/phone`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    patient_id: PATIENT_ID,
+                    type: 'alert',
+                    alert_type: 'SPEECH_DISTRESS',
+                    keyword: keyword
+                })
+            }).catch(e => {
+                if (backendConnected) {
+                    backendConnected = false;
+                    updateConnectionStatus();
+                }
+            });
+            
+            setTimeout(() => {
+                speechCooldown = false;
+                circle.classList.remove('alert');
+                banner.style.display = 'none';
+                status.textContent = 'Normal';
+            }, 20000);
+        }
+        
+        document.getElementById('activateBtn').addEventListener('click', async () => {
+            const motionGranted = await requestMotionPermission();
+            
+            if (motionGranted) {
+                document.getElementById('activateBtn').style.display = 'none';
+                document.getElementById('monitoringUI').style.display = 'block';
+                
+                startMotionDetection();
+                // Don't auto-start speech detection - let user toggle manually
+                
+                // Test backend connection
+                testBackendConnection();
+            } else {
+                alert('Motion permission required for monitoring');
+            }
+        });
+        
+        document.getElementById('speechToggle').addEventListener('click', toggleSpeechDetection);
+        
+        function updateConnectionStatus() {
+            const status = document.getElementById('connectionStatus');
+            if (backendConnected) {
+                status.className = 'connection-status connected';
+                status.textContent = 'Backend connected';
+            } else {
+                status.className = 'connection-status disconnected';
+                status.textContent = 'Backend unreachable - working in demo mode';
+            }
+        }
+        
+        async function testBackendConnection() {
+            try {
+                const response = await fetch(`${API}/sensors/latest/${PATIENT_ID}`, {
+                    method: 'GET',
+                    signal: AbortSignal.timeout(3000)
+                });
+                if (response.ok) {
+                    backendConnected = true;
+                    updateConnectionStatus();
+                }
+            } catch (e) {
+                backendConnected = false;
+                updateConnectionStatus();
+            }
+        }
+    </script>
+
+    <!--
+    TESTING INSTRUCTIONS:
+    1. Open this file in Android Chrome
+    2. Tap "Activate Monitoring" button
+    3. Shake phone hard to test fall detection
+    4. Say "help" clearly to test speech detection
+    5. Watch for alert banners and cooldown periods
+    -->
+</body>
+</html>
