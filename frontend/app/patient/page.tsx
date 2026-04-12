@@ -9,151 +9,79 @@ import type { CarePlan } from "@/lib/types";
 
 const PATIENT_ID = "demo_patient_001";
 const TODAY = new Date().toISOString().split("T")[0];
-
-// Solana devnet — Memo program for immutable medication logging
-const SOLANA_RPC = "https://api.devnet.solana.com";
+const SOLANA_RPC  = "https://api.devnet.solana.com";
 const MEMO_PROGRAM = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
 
-async function logMedOnSolana(
-  medication: string,
-  taken: boolean,
-  patientId: string,
-  date: string
-): Promise<string | null> {
+async function logMedOnSolana(medication: string, taken: boolean, patientId: string, date: string): Promise<string | null> {
   try {
-    const {
-      Connection,
-      Keypair,
-      Transaction,
-      TransactionInstruction,
-      PublicKey,
-      sendAndConfirmTransaction,
-      LAMPORTS_PER_SOL,
-    } = await import("@solana/web3.js");
-
-    // Load or create patient keypair from localStorage
+    const { Connection, Keypair, Transaction, TransactionInstruction, PublicKey, sendAndConfirmTransaction, LAMPORTS_PER_SOL } = await import("@solana/web3.js");
     let keypair: InstanceType<typeof Keypair>;
     const stored = localStorage.getItem("cc_solana_sk");
-    if (stored) {
-      keypair = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(stored)));
-    } else {
-      keypair = Keypair.generate();
-      localStorage.setItem(
-        "cc_solana_sk",
-        JSON.stringify(Array.from(keypair.secretKey))
-      );
-    }
-
+    if (stored) { keypair = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(stored))); }
+    else { keypair = Keypair.generate(); localStorage.setItem("cc_solana_sk", JSON.stringify(Array.from(keypair.secretKey))); }
     const connection = new Connection(SOLANA_RPC, "confirmed");
-
-    // Airdrop if balance too low (devnet only)
     const balance = await connection.getBalance(keypair.publicKey);
     if (balance < 0.005 * LAMPORTS_PER_SOL) {
-      const sig = await connection.requestAirdrop(
-        keypair.publicKey,
-        LAMPORTS_PER_SOL
-      );
+      const sig = await connection.requestAirdrop(keypair.publicKey, LAMPORTS_PER_SOL);
       await connection.confirmTransaction(sig, "confirmed");
     }
-
-    const memo = JSON.stringify({
-      app: "continuumcare",
-      patient_id: patientId,
-      medication,
-      taken,
-      date,
-      ts: new Date().toISOString(),
-    });
-
-    const instruction = new TransactionInstruction({
-      keys: [{ pubkey: keypair.publicKey, isSigner: true, isWritable: false }],
-      programId: new PublicKey(MEMO_PROGRAM),
-      data: Buffer.from(memo, "utf-8"),
-    });
-
+    const memo = JSON.stringify({ app: "continuumcare", patient_id: patientId, medication, taken, date, ts: new Date().toISOString() });
+    const instruction = new TransactionInstruction({ keys: [{ pubkey: keypair.publicKey, isSigner: true, isWritable: false }], programId: new PublicKey(MEMO_PROGRAM), data: Buffer.from(memo, "utf-8") });
     const tx = new Transaction().add(instruction);
-    const txSig = await sendAndConfirmTransaction(connection, tx, [keypair]);
-    return txSig;
-  } catch (e) {
-    console.warn("[Solana] log failed:", e);
-    return null;
-  }
+    return await sendAndConfirmTransaction(connection, tx, [keypair]);
+  } catch (e) { console.warn("[Solana] log failed:", e); return null; }
 }
 
 function getPatientInfo() {
   if (typeof window === "undefined") return null;
   try { return JSON.parse(sessionStorage.getItem("cc_patient") || "null"); } catch { return null; }
 }
-
 function parseMedNames(s: string): string[] {
   if (!s) return [];
   return s.split(",").map((m) => m.trim()).filter(Boolean);
 }
-
 function getGreeting(h: number) {
   if (h >= 5 && h < 12) return "Good morning";
   if (h >= 12 && h < 17) return "Good afternoon";
   if (h >= 17 && h < 21) return "Good evening";
   return "Good night";
 }
-
-function hrColor(hr: number) {
-  if (hr > 100 || hr < 50) return "#DC2626";
-  return "#1A4A42";
-}
+function hrColor(hr: number) { return hr > 100 || hr < 50 ? "#DC2626" : "#1D9E75"; }
 function hrLabel(hr: number) {
   if (hr > 100) return "A little fast — rest and breathe slowly";
-  if (hr < 50) return "A little slow — contact your care team";
+  if (hr < 50)  return "A little slow — contact your care team";
   return "Your heart is beating normally";
 }
-
 function renderPatientText(text: string) {
   const lines = text.split("\n").filter((l) => l.trim());
   const nodes: React.ReactNode[] = [];
   let bullets: string[] = [];
   const flush = () => {
     if (!bullets.length) return;
-    nodes.push(
-      <ul key={`ul${nodes.length}`} style={{ listStyle: "none", margin: "10px 0", padding: 0, display: "flex", flexDirection: "column", gap: 10 }}>
-        {bullets.map((b, i) => (
-          <li key={i} style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
-            <span style={{ color: "#1A4A42", fontSize: 20, flexShrink: 0, lineHeight: 1.4 }}>•</span>
-            <span style={{ fontSize: 17, color: "#1A1A1A", lineHeight: 1.7 }}>{inline(b)}</span>
-          </li>
-        ))}
-      </ul>
-    );
+    nodes.push(<ul key={`ul${nodes.length}`} style={{ listStyle: "none", margin: "10px 0", padding: 0, display: "flex", flexDirection: "column", gap: 10 }}>{bullets.map((b, i) => (<li key={i} style={{ display: "flex", gap: 12, alignItems: "flex-start" }}><span style={{ color: "#1D9E75", fontSize: 20, flexShrink: 0, lineHeight: 1.4 }}>•</span><span style={{ fontSize: 16, color: "#1A1A1A", lineHeight: 1.7 }}>{inline(b)}</span></li>))}</ul>);
     bullets = [];
   };
   for (const line of lines) {
     if (/^[•\-\*]\s/.test(line)) { bullets.push(line.replace(/^[•\-\*]\s/, "")); continue; }
     flush();
     const isSectionHead = /^\*\*(.+)\*\*$/.test(line.trim());
-    if (isSectionHead) {
-      nodes.push(<div key={nodes.length} style={{ fontSize: 18, fontWeight: 800, color: "#1A4A42", margin: "14px 0 4px" }}>{line.replace(/\*\*/g, "")}</div>);
-    } else {
-      nodes.push(<p key={nodes.length} style={{ fontSize: 17, color: "#1A1A1A", lineHeight: 1.75, margin: "6px 0" }}>{inline(line)}</p>);
-    }
+    if (isSectionHead) { nodes.push(<div key={nodes.length} style={{ fontSize: 17, fontWeight: 800, color: "#0A3D35", margin: "14px 0 4px" }}>{line.replace(/\*\*/g, "")}</div>); }
+    else { nodes.push(<p key={nodes.length} style={{ fontSize: 16, color: "#1A1A1A", lineHeight: 1.75, margin: "6px 0" }}>{inline(line)}</p>); }
   }
   flush();
   return <div>{nodes}</div>;
 }
-
 function inline(t: string): React.ReactNode {
   return t.split(/\*\*(.*?)\*\*/g).map((p, i) => i % 2 === 1 ? <strong key={i}>{p}</strong> : p);
 }
-
 function scheduleReminder(med: string, time: string) {
-  const r = JSON.parse(localStorage.getItem("cc_reminders") || "{}");
-  r[med] = time;
+  const r = JSON.parse(localStorage.getItem("cc_reminders") || "{}"); r[med] = time;
   localStorage.setItem("cc_reminders", JSON.stringify(r));
 }
 function getReminders(): Record<string, string> {
   if (typeof window === "undefined") return {};
   try { return JSON.parse(localStorage.getItem("cc_reminders") || "{}"); } catch { return {}; }
 }
-
-// Health score 0-100 based on vitals + med adherence
 function calcHealthScore(hr: number | null, spo2: number | null, takenRatio: number): number {
   let score = 70;
   if (hr != null) { if (hr >= 55 && hr <= 95) score += 10; else score -= 10; }
@@ -163,67 +91,57 @@ function calcHealthScore(hr: number | null, spo2: number | null, takenRatio: num
 }
 
 function ScoreRing({ score }: { score: number }) {
-  const r = 44;
-  const circ = 2 * Math.PI * r;
+  const r = 52, circ = 2 * Math.PI * r;
   const offset = circ - (score / 100) * circ;
   const color = score >= 75 ? "#1D9E75" : score >= 50 ? "#D97706" : "#DC2626";
   return (
-    <svg width={110} height={110} viewBox="0 0 110 110">
-      <circle cx={55} cy={55} r={r} fill="none" stroke="#E5E2DC" strokeWidth={10} />
-      <circle cx={55} cy={55} r={r} fill="none" stroke={color} strokeWidth={10}
-        strokeDasharray={circ} strokeDashoffset={offset}
-        strokeLinecap="round" transform="rotate(-90 55 55)"
-        style={{ transition: "stroke-dashoffset 1s ease" }} />
-      <text x={55} y={52} textAnchor="middle" fontSize={22} fontWeight={700} fill={color} fontFamily="DM Serif Display, serif">{score}</text>
-      <text x={55} y={68} textAnchor="middle" fontSize={11} fill="#6B6860" fontFamily="Instrument Sans, sans-serif">/100</text>
+    <svg width={126} height={126} viewBox="0 0 126 126">
+      <circle cx={63} cy={63} r={r} fill="none" stroke="rgba(255,255,255,0.15)" strokeWidth={10} />
+      <circle cx={63} cy={63} r={r} fill="none" stroke={color} strokeWidth={10}
+        strokeDasharray={circ} strokeDashoffset={offset} strokeLinecap="round"
+        transform="rotate(-90 63 63)" style={{ transition: "stroke-dashoffset 1.2s cubic-bezier(0.4,0,0.2,1)", filter: `drop-shadow(0 0 8px ${color}80)` }} />
+      <text x={63} y={58} textAnchor="middle" fontSize={26} fontWeight={800} fill="#fff" fontFamily="DM Serif Display, serif">{score}</text>
+      <text x={63} y={76} textAnchor="middle" fontSize={12} fill="rgba(255,255,255,0.6)" fontFamily="Instrument Sans, sans-serif">Health Score</text>
     </svg>
   );
 }
 
 export default function PatientPage() {
-  const [sensors, setSensors] = useState<{ heart_rate: number | null; spo2: number | null; steps: number | null; motion_status: string; alert_active: boolean } | null>(null);
-  const [carePlan, setCarePlan] = useState<CarePlan | null>(null);
-  const [medChecks, setMedChecks] = useState<Record<string, boolean>>({});
-  const [reminders, setReminders] = useState<Record<string, string>>({});
+  const [sensors, setSensors]             = useState<{ heart_rate: number | null; spo2: number | null; steps: number | null; motion_status: string; alert_active: boolean } | null>(null);
+  const [carePlan, setCarePlan]           = useState<CarePlan | null>(null);
+  const [medChecks, setMedChecks]         = useState<Record<string, boolean>>({});
+  const [reminders, setReminders]         = useState<Record<string, string>>({});
   const [reminderTarget, setReminderTarget] = useState<string | null>(null);
-  const [reminderTime, setReminderTime] = useState("08:00");
-  const [healthBrief, setHealthBrief] = useState<string | null>(null);
-  const [briefLoading, setBriefLoading] = useState(true);
-  const [playingVoice, setPlayingVoice] = useState(false);
+  const [reminderTime, setReminderTime]   = useState("08:00");
+  const [healthBrief, setHealthBrief]     = useState<string | null>(null);
+  const [briefLoading, setBriefLoading]   = useState(true);
+  const [playingVoice, setPlayingVoice]   = useState(false);
   const [carePlanUpdated, setCarePlanUpdated] = useState(false);
-  const [tab, setTab] = useState<"home" | "meds" | "plan">("home");
-  const [solanaLinks, setSolanaLinks] = useState<Record<string, string>>({});
+  const [tab, setTab]                     = useState<"home" | "meds" | "plan">("home");
+  const [solanaLinks, setSolanaLinks]     = useState<Record<string, string>>({});
   const [solanaPending, setSolanaPending] = useState<Record<string, boolean>>({});
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const patientInfo = typeof window !== "undefined" ? getPatientInfo() : null;
-  const firstName = patientInfo?.name?.split(" ")[0] || "there";
-  const medNames = parseMedNames(patientInfo?.medications || "");
-  const h = new Date().getHours();
-  const greeting = getGreeting(h);
-
-  const takenCount = medNames.filter((m) => medChecks[m]).length;
-  const allTaken = medNames.length > 0 && takenCount === medNames.length;
-  const hr = sensors?.heart_rate ?? null;
+  const firstName   = patientInfo?.name?.split(" ")[0] || "there";
+  const medNames    = parseMedNames(patientInfo?.medications || "");
+  const greeting    = getGreeting(new Date().getHours());
+  const takenCount  = medNames.filter((m) => medChecks[m]).length;
+  const hr          = sensors?.heart_rate ?? null;
   const healthScore = calcHealthScore(hr, sensors?.spo2 ?? null, medNames.length ? takenCount / medNames.length : 0);
+  const scoreLabel  = healthScore >= 80 ? "You're doing great today" : healthScore >= 60 ? "Doing well overall" : "Check in with your care team";
+  const scoreColor  = healthScore >= 80 ? "#1D9E75" : healthScore >= 60 ? "#D97706" : "#DC2626";
 
-  // Sensors
   useEffect(() => {
     let cancelled = false;
-    const poll = async () => {
-      if (cancelled) return;
-      try { const d = await getLatestSensors(PATIENT_ID); if (!cancelled) setSensors(d as typeof sensors); } catch {}
-    };
-    poll(); const id = setInterval(poll, 5000);
-    return () => { cancelled = true; clearInterval(id); };
+    const poll = async () => { if (cancelled) return; try { const d = await getLatestSensors(PATIENT_ID); if (!cancelled) setSensors(d as typeof sensors); } catch {} };
+    poll(); const id = setInterval(poll, 5000); return () => { cancelled = true; clearInterval(id); };
   }, []);
 
-  // Care plan
   useEffect(() => {
     getLatestCarePlan(PATIENT_ID).then((r) => { if (r.care_plan) setCarePlan(r.care_plan); }).catch(() => {});
   }, []);
 
-  // Medication checks
   useEffect(() => {
     if (!medNames.length) return;
     getMedChecks(PATIENT_ID, TODAY).then((r) => {
@@ -234,7 +152,6 @@ export default function PatientPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [patientInfo?.medications]);
 
-  // Reminders + notification permission
   useEffect(() => {
     setReminders(getReminders());
     if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();
@@ -244,29 +161,24 @@ export default function PatientPage() {
       const r = getReminders();
       for (const [med, time] of Object.entries(r)) {
         if (time === hhmm && "Notification" in window && Notification.permission === "granted") {
-          new Notification("Medication Reminder 💊", { body: `Time to take: ${med}` });
+          new Notification("Medication Reminder", { body: `Time to take: ${med}` });
         }
       }
     }, 60000);
     return () => clearInterval(id);
   }, []);
 
-  // AI health brief
   useEffect(() => {
     setBriefLoading(true);
-    getHealthBrief(PATIENT_ID, firstName)
-      .then((r) => setHealthBrief(r.brief))
-      .catch(() => setHealthBrief(null))
-      .finally(() => setBriefLoading(false));
+    getHealthBrief(PATIENT_ID, firstName).then((r) => setHealthBrief(r.brief)).catch(() => setHealthBrief(null)).finally(() => setBriefLoading(false));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [firstName]);
 
-  // SSE — real-time care plan updates from doctor
   useEffect(() => {
     const close = subscribeToStream(PATIENT_ID, {
       onOutputReady: () => {
         setCarePlanUpdated(true);
-        getLatestCarePlan(PATIENT_ID).then((r) => { if (r.care_plan) { setCarePlan(r.care_plan); } }).catch(() => {});
+        getLatestCarePlan(PATIENT_ID).then((r) => { if (r.care_plan) setCarePlan(r.care_plan); }).catch(() => {});
         getHealthBrief(PATIENT_ID, firstName).then((r) => setHealthBrief(r.brief)).catch(() => {});
       },
     });
@@ -280,24 +192,16 @@ export default function PatientPage() {
     try {
       const blob = await speak(healthBrief);
       const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      audioRef.current = audio;
-      audio.play();
+      const audio = new Audio(url); audioRef.current = audio; audio.play();
       audio.onended = () => { setPlayingVoice(false); URL.revokeObjectURL(url); };
     } catch { setPlayingVoice(false); }
   }
-
-  function stopVoice() {
-    audioRef.current?.pause();
-    setPlayingVoice(false);
-  }
+  function stopVoice() { audioRef.current?.pause(); setPlayingVoice(false); }
 
   async function toggleMed(med: string) {
     const next = !medChecks[med];
     setMedChecks((prev) => ({ ...prev, [med]: next }));
     await recordMedCheck(PATIENT_ID, med, TODAY, next).catch(() => {});
-
-    // Log medication check-off to Solana devnet when marked taken
     if (next) {
       setSolanaPending((prev) => ({ ...prev, [med]: true }));
       logMedOnSolana(med, true, PATIENT_ID, TODAY).then((sig) => {
@@ -306,7 +210,6 @@ export default function PatientPage() {
       });
     }
   }
-
   function saveReminder() {
     if (!reminderTarget) return;
     scheduleReminder(reminderTarget, reminderTime);
@@ -314,346 +217,338 @@ export default function PatientPage() {
     setReminderTarget(null);
   }
 
-  const scoreLabel = healthScore >= 80 ? "You're doing great today" : healthScore >= 60 ? "Doing well overall" : "Check in with your care team";
-  const scoreColor = healthScore >= 80 ? "#166534" : healthScore >= 60 ? "#D97706" : "#DC2626";
+  const TABS = [
+    { id: "home" as const, label: "My Health",   icon: "bi-heart-pulse" },
+    { id: "meds" as const, label: "Medications", icon: "bi-capsule-pill" },
+    { id: "plan" as const, label: "Care Plan",   icon: "bi-file-medical" },
+  ];
 
   return (
-    <div style={{ minHeight: "100vh", background: "#F0FDF8", display: "flex", flexDirection: "column", maxWidth: 480, margin: "0 auto", fontFamily: "'Instrument Sans', sans-serif" }}>
+    <div style={{ minHeight: "100vh", background: "var(--cc-bg)", maxWidth: 480, margin: "0 auto", fontFamily: "'Instrument Sans', sans-serif", paddingBottom: 80 }}>
 
-      {/* Reminder modal */}
+      {/* ── Reminder Modal ──────────────────────────────────────────────────── */}
       {reminderTarget && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "flex-end", zIndex: 100 }}>
-          <div style={{ background: "#fff", borderRadius: "20px 20px 0 0", padding: "28px 24px", width: "100%" }}>
-            <div style={{ fontSize: 19, fontWeight: 700, color: "#1A1A1A", marginBottom: 4 }}>Set Daily Reminder</div>
-            <div style={{ fontSize: 16, color: "#6B6860", marginBottom: 20 }}>💊 {reminderTarget}</div>
-            <input type="time" value={reminderTime} onChange={(e) => setReminderTime(e.target.value)}
-              style={{ width: "100%", padding: "16px", fontSize: 26, border: "2px solid #E5E2DC", borderRadius: 14, marginBottom: 16, textAlign: "center", outline: "none", fontFamily: "'DM Serif Display', serif" }} />
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "flex-end", zIndex: 200 }}>
+          <div className="animate-slide-up" style={{ background: "#fff", borderRadius: "24px 24px 0 0", padding: "28px 24px 40px", width: "100%" }}>
+            <div style={{ width: 40, height: 4, borderRadius: 2, background: "#E5E2DC", margin: "0 auto 24px" }} />
+            <div style={{ fontFamily: "'DM Serif Display', serif", fontSize: 22, color: "var(--cc-text)", marginBottom: 4 }}>Set Daily Reminder</div>
+            <div style={{ fontSize: 15, color: "var(--cc-text-2)", marginBottom: 24, display: "flex", alignItems: "center", gap: 8 }}>
+              <i className="bi bi-capsule-pill" style={{ color: "var(--cc-emerald)" }} />{reminderTarget}
+            </div>
+            <input type="time" value={reminderTime} onChange={(e) => setReminderTime(e.target.value)} className="cc-input" style={{ fontSize: 32, textAlign: "center", marginBottom: 20, fontFamily: "'DM Serif Display', serif", padding: "16px" }} />
             <div style={{ display: "flex", gap: 10 }}>
-              <button onClick={() => setReminderTarget(null)} style={{ flex: 1, padding: "15px", background: "#F3F4F6", color: "#1A1A1A", border: "none", borderRadius: 12, fontSize: 16, fontWeight: 600, cursor: "pointer", fontFamily: "'Instrument Sans', sans-serif" }}>Cancel</button>
-              <button onClick={saveReminder} style={{ flex: 2, padding: "15px", background: "#1A4A42", color: "#fff", border: "none", borderRadius: 12, fontSize: 16, fontWeight: 700, cursor: "pointer", fontFamily: "'Instrument Sans', sans-serif" }}>Save Reminder 🔔</button>
+              <button onClick={() => setReminderTarget(null)} className="btn-cc btn-cc-ghost" style={{ flex: 1, padding: "15px" }}>Cancel</button>
+              <button onClick={saveReminder} className="btn-cc btn-cc-primary" style={{ flex: 2, padding: "15px", fontSize: 15 }}>
+                <i className="bi bi-bell-fill" /> Save Reminder
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Header */}
-      <div style={{ background: "linear-gradient(135deg, #1A4A42 0%, #0D3329 100%)", padding: "28px 24px 20px" }}>
+      {/* ── Header Hero ─────────────────────────────────────────────────────── */}
+      <div style={{
+        background: "linear-gradient(160deg, #061F1A 0%, #0A3D35 60%, #0D5244 100%)",
+        padding: "28px 24px 0",
+        position: "relative", overflow: "hidden",
+      }}>
+        {/* Glow */}
+        <div style={{ position: "absolute", bottom: -60, right: -60, width: 240, height: 240, borderRadius: "50%", background: "radial-gradient(circle, rgba(29,158,117,0.15) 0%, transparent 70%)", pointerEvents: "none" }} />
+
+        {/* Updated care plan notice */}
         {carePlanUpdated && (
-          <div style={{ marginBottom: 12, padding: "8px 14px", background: "rgba(29,158,117,0.3)", borderRadius: 10, color: "#7FE5C0", fontSize: 13, fontWeight: 600 }}>
-            Your doctor just updated your care plan
+          <div style={{ marginBottom: 16, padding: "8px 14px", background: "rgba(29,158,117,0.2)", border: "1px solid rgba(29,158,117,0.3)", borderRadius: 10, color: "#6EDBB5", fontSize: 13, fontWeight: 600, display: "flex", alignItems: "center", gap: 8 }}>
+            <i className="bi bi-bell-fill" style={{ fontSize: 12 }} />Your doctor just updated your care plan
           </div>
         )}
-        <div style={{ fontSize: 14, color: "rgba(255,255,255,0.5)", marginBottom: 6 }}>
-          {new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}
-        </div>
-        <div style={{ fontFamily: "'DM Serif Display', serif", fontSize: 32, color: "#fff", lineHeight: 1.15, marginBottom: 20 }}>
-          {greeting},<br />{firstName}
+
+        {/* Greeting row */}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 20 }}>
+          <div>
+            <div style={{ fontSize: 13, color: "rgba(255,255,255,0.45)", marginBottom: 4 }}>
+              {new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}
+            </div>
+            <div style={{ fontFamily: "'DM Serif Display', serif", fontSize: 30, color: "#fff", lineHeight: 1.15 }}>
+              {greeting},<br />{firstName}
+            </div>
+          </div>
+          <ScoreRing score={healthScore} />
         </div>
 
-        {/* AI Health Brief card */}
-        <div style={{ background: "rgba(255,255,255,0.08)", borderRadius: 16, padding: "16px 18px", border: "1px solid rgba(255,255,255,0.12)" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
-            <div style={{ fontSize: 11, fontWeight: 700, color: "rgba(255,255,255,0.5)", textTransform: "uppercase", letterSpacing: "0.1em" }}>
-              Your Daily Brief · AI
+        {/* Score label */}
+        <div style={{ marginBottom: 18, display: "flex", alignItems: "center", gap: 8 }}>
+          <span style={{
+            display: "inline-flex", alignItems: "center", gap: 6,
+            padding: "5px 14px", borderRadius: 99,
+            background: "rgba(255,255,255,0.1)", border: "1px solid rgba(255,255,255,0.15)",
+            fontSize: 13, fontWeight: 600, color: "#fff",
+          }}>
+            <span style={{ width: 7, height: 7, borderRadius: "50%", background: scoreColor, display: "inline-block", boxShadow: `0 0 8px ${scoreColor}` }} />
+            {scoreLabel}
+          </span>
+        </div>
+
+        {/* AI Brief */}
+        <div style={{ background: "rgba(255,255,255,0.07)", border: "1px solid rgba(255,255,255,0.10)", borderRadius: 16, padding: "16px 18px", marginBottom: 18 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 11, fontWeight: 700, color: "rgba(255,255,255,0.40)", textTransform: "uppercase", letterSpacing: "0.1em" }}>
+              <i className="bi bi-stars" style={{ color: "#1D9E75" }} />Your Daily Brief · AI
             </div>
             {healthBrief && (
-              <button onClick={playingVoice ? stopVoice : playBrief} style={{ background: "rgba(255,255,255,0.15)", border: "none", borderRadius: 20, padding: "4px 12px", color: "#fff", fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "'Instrument Sans', sans-serif", display: "flex", alignItems: "center", gap: 5 }}>
-                {playingVoice ? "⏹ Stop" : "🔊 Listen"}
+              <button onClick={playingVoice ? stopVoice : playBrief} style={{ background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: 20, padding: "5px 13px", color: "#fff", fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "'Instrument Sans', sans-serif", display: "flex", alignItems: "center", gap: 5 }}>
+                <i className={`bi ${playingVoice ? "bi-stop-fill" : "bi-volume-up-fill"}`} style={{ fontSize: 12 }} />
+                {playingVoice ? "Stop" : "Listen"}
               </button>
             )}
           </div>
-          {briefLoading ? (
-            <div style={{ fontSize: 15, color: "rgba(255,255,255,0.5)", fontStyle: "italic" }}>Preparing your health update...</div>
-          ) : (
-            <div style={{ fontSize: 16, color: "rgba(255,255,255,0.9)", lineHeight: 1.7 }}>{healthBrief ?? "Have a great day!"}</div>
-          )}
+          {briefLoading
+            ? <div style={{ fontSize: 15, color: "rgba(255,255,255,0.4)", fontStyle: "italic" }}>Preparing your health update...</div>
+            : <div style={{ fontSize: 15, color: "rgba(255,255,255,0.88)", lineHeight: 1.7 }}>{healthBrief ?? "Have a great day!"}</div>
+          }
         </div>
 
         {/* Tab bar */}
-        <div style={{ display: "flex", gap: 4, marginTop: 16 }}>
-          {([["home", "My Health"], ["meds", "Medications"], ["plan", "Care Plan"]] as const).map(([id, label]) => (
-            <button key={id} onClick={() => setTab(id)} style={{ flex: 1, padding: "9px 4px", border: "none", borderRadius: 8, background: tab === id ? "rgba(255,255,255,0.18)" : "transparent", color: tab === id ? "#fff" : "rgba(255,255,255,0.45)", fontSize: 13, fontWeight: tab === id ? 700 : 500, cursor: "pointer", fontFamily: "'Instrument Sans', sans-serif" }}>{label}</button>
+        <div style={{ display: "flex", gap: 2, background: "rgba(0,0,0,0.2)", padding: 4, borderRadius: "12px 12px 0 0" }}>
+          {TABS.map(({ id, label, icon }) => (
+            <button key={id} onClick={() => setTab(id)} style={{
+              flex: 1, padding: "10px 4px", border: "none", borderRadius: "9px 9px 0 0",
+              background: tab === id ? "#fff" : "transparent",
+              color: tab === id ? "var(--cc-forest)" : "rgba(255,255,255,0.50)",
+              fontSize: 12, fontWeight: tab === id ? 700 : 500,
+              cursor: "pointer", fontFamily: "'Instrument Sans', sans-serif",
+              display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
+              transition: "var(--cc-t)",
+            }}>
+              <i className={`bi ${icon}`} style={{ fontSize: 13 }} />{label}
+            </button>
           ))}
         </div>
       </div>
 
-      <div style={{ flex: 1, padding: "20px 16px", display: "flex", flexDirection: "column", gap: 14 }}>
+      {/* ── Content ─────────────────────────────────────────────────────────── */}
+      <div style={{ padding: "20px 16px", display: "flex", flexDirection: "column", gap: 14 }}>
 
-        {/* HOME TAB */}
+        {/* ── HOME TAB ─────────────────────────────────────────────────────── */}
         {tab === "home" && (
           <>
-            {/* Alert */}
             {sensors?.alert_active && (
-              <div style={{ padding: "14px 18px", background: "#DC2626", borderRadius: 14, color: "#fff", fontWeight: 700, fontSize: 16, display: "flex", gap: 10, alignItems: "center" }}>
-                <span style={{ fontSize: 24 }}>🚨</span>
-                <span>Your care team has been notified. Please stay still and rest.</span>
+              <div className="animate-fade-in" style={{ padding: "16px 20px", background: "#DC2626", borderRadius: 16, color: "#fff", display: "flex", gap: 12, alignItems: "center", boxShadow: "0 4px 20px rgba(220,38,38,0.35)" }}>
+                <i className="bi bi-exclamation-octagon-fill" style={{ fontSize: 28 }} />
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: 15 }}>Alert Active</div>
+                  <div style={{ fontSize: 13, opacity: 0.9, marginTop: 2 }}>Your care team has been notified. Please rest.</div>
+                </div>
               </div>
             )}
 
-            {/* Health score + HR */}
-            <div style={{ background: "#fff", borderRadius: 20, padding: "22px", border: "1.5px solid #E5E2DC", display: "flex", alignItems: "center", gap: 20 }}>
-              <ScoreRing score={healthScore} />
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: 17, fontWeight: 700, color: scoreColor, marginBottom: 6 }}>{scoreLabel}</div>
-                {hr != null && (
-                  <div style={{ fontSize: 15, color: "#1A1A1A", marginBottom: 4 }}>
-                    Heart rate: <strong style={{ color: hrColor(hr) }}>{hr} bpm</strong>
-                  </div>
-                )}
-                <div style={{ fontSize: 14, color: "#6B6860", lineHeight: 1.5 }}>{hr != null ? hrLabel(hr) : "Waiting for sensor data"}</div>
+            {/* Heart Rate card */}
+            <div className="cc-card" style={{ padding: "24px", textAlign: "center" }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: "var(--cc-text-3)", textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 12 }}>
+                <i className="bi bi-heart-pulse-fill" style={{ color: "var(--cc-coral)", marginRight: 6 }} />Heart Rate
               </div>
+              <div style={{ fontFamily: "'DM Serif Display', serif", fontSize: 88, lineHeight: 1, color: hr ? hrColor(hr) : "var(--cc-text-3)", marginBottom: 4, letterSpacing: "-0.03em" }}>
+                {hr ?? "--"}
+              </div>
+              <div style={{ fontSize: 20, color: "var(--cc-text-2)", marginBottom: 12, fontWeight: 300 }}>BPM</div>
+              {hr != null && (
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "6px 16px", borderRadius: 99, background: hr > 100 || hr < 50 ? "var(--cc-coral-light)" : "var(--cc-mint)", fontSize: 13, fontWeight: 600, color: hr > 100 || hr < 50 ? "var(--cc-coral)" : "var(--cc-forest)" }}>
+                  <i className={`bi ${hr > 100 || hr < 50 ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill"}`} style={{ fontSize: 12 }} />
+                  {hrLabel(hr)}
+                </div>
+              )}
             </div>
 
             {/* Vitals grid */}
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-              <div style={{ background: "#fff", borderRadius: 16, padding: "18px", border: `1.5px solid ${sensors?.spo2 != null && sensors.spo2 < 94 ? "#FCA5A5" : "#E5E2DC"}`, textAlign: "center" }}>
-                <div style={{ fontSize: 13, fontWeight: 700, color: "#6B6860", marginBottom: 8 }}>Blood Oxygen</div>
-                <div style={{ fontFamily: "'DM Serif Display', serif", fontSize: 42, color: sensors?.spo2 != null && sensors.spo2 < 94 ? "#DC2626" : "#1A4A42" }}>
-                  {sensors?.spo2 ?? "--"}<span style={{ fontSize: 18 }}>%</span>
+              {[
+                { label: "Blood Oxygen", value: sensors?.spo2 != null ? `${sensors.spo2}%` : "--", icon: "bi-droplet-fill", alert: sensors?.spo2 != null && sensors.spo2 < 94, sub: sensors?.spo2 != null ? (sensors.spo2 >= 94 ? "Normal" : "Low — rest") : "No signal" },
+                { label: "Steps Today", value: sensors?.steps != null ? `${sensors.steps}` : "--", icon: "bi-activity", alert: false, sub: "Activity count" },
+              ].map((item) => (
+                <div key={item.label} className="cc-card" style={{ padding: "18px", textAlign: "center", border: item.alert ? "1.5px solid rgba(220,38,38,0.3)" : undefined }}>
+                  <i className={`bi ${item.icon}`} style={{ fontSize: 20, color: item.alert ? "var(--cc-coral)" : "var(--cc-emerald)", marginBottom: 8, display: "block" }} />
+                  <div className="cc-vital-value" style={{ fontSize: 34, marginBottom: 4, ...(item.alert ? { color: "var(--cc-coral)" } : {}) }}>{item.value}</div>
+                  <div className="cc-vital-label">{item.label}</div>
+                  <div style={{ fontSize: 12, color: item.alert ? "var(--cc-coral)" : "var(--cc-text-3)", marginTop: 4 }}>{item.sub}</div>
                 </div>
-                <div style={{ fontSize: 13, color: "#6B6860", marginTop: 5 }}>
-                  {sensors?.spo2 != null ? (sensors.spo2 >= 94 ? "Normal" : "Low — rest") : "No signal"}
-                </div>
-              </div>
-              <div style={{ background: "#fff", borderRadius: 16, padding: "18px", border: "1.5px solid #E5E2DC", textAlign: "center" }}>
-                <div style={{ fontSize: 13, fontWeight: 700, color: "#6B6860", marginBottom: 8 }}>Steps Today</div>
-                <div style={{ fontFamily: "'DM Serif Display', serif", fontSize: 42, color: "#1A4A42" }}>{sensors?.steps ?? "--"}</div>
-                <div style={{ fontSize: 13, color: "#6B6860", marginTop: 5 }}>Keep moving!</div>
-              </div>
+              ))}
             </div>
 
-            {/* Medication snapshot */}
+            {/* Meds snapshot */}
             {medNames.length > 0 && (
-              <div style={{ background: allTaken ? "#F0FDF4" : "#fff", borderRadius: 16, padding: "18px 20px", border: `1.5px solid ${allTaken ? "#BBF7D0" : "#E5E2DC"}` }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-                  <div style={{ fontSize: 17, fontWeight: 700, color: "#1A1A1A" }}>Medications Today</div>
-                  <div style={{ fontSize: 15, fontWeight: 700, color: allTaken ? "#166534" : "#D97706" }}>{takenCount}/{medNames.length}</div>
+              <div className="cc-card" style={{ padding: "16px 20px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                  <div style={{ fontWeight: 700, fontSize: 14, color: "var(--cc-text)", display: "flex", alignItems: "center", gap: 7 }}>
+                    <i className="bi bi-capsule-pill" style={{ color: "var(--cc-emerald)" }} />Medications
+                  </div>
+                  <span style={{ fontSize: 14, fontWeight: 800, color: takenCount === medNames.length ? "var(--cc-emerald)" : "var(--cc-amber)" }}>
+                    {takenCount}/{medNames.length}
+                  </span>
                 </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 14 }}>
-                  {medNames.map((med) => (
-                    <div key={med} style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                      <div style={{ width: 22, height: 22, borderRadius: 7, background: medChecks[med] ? "#1A4A42" : "#E5E7EB", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                        {medChecks[med] && <span style={{ color: "#fff", fontSize: 12 }}>✓</span>}
-                      </div>
-                      <span style={{ fontSize: 16, color: medChecks[med] ? "#6B6860" : "#1A1A1A", textDecoration: medChecks[med] ? "line-through" : "none", flex: 1 }}>{med}</span>
-                      {reminders[med] && <span style={{ fontSize: 13, color: "#6B6860" }}>🔔 {reminders[med]}</span>}
-                    </div>
-                  ))}
+                <div className="cc-progress"><div className="cc-progress-bar" style={{ width: `${medNames.length > 0 ? (takenCount / medNames.length) * 100 : 0}%`, background: takenCount === medNames.length ? "var(--cc-emerald)" : "var(--cc-amber)" }} /></div>
+                <div style={{ fontSize: 12, color: "var(--cc-text-2)", marginTop: 8 }}>
+                  {takenCount === medNames.length ? "All medications taken today" : `${medNames.length - takenCount} medication${medNames.length - takenCount !== 1 ? "s" : ""} remaining`}
                 </div>
-                <button onClick={() => setTab("meds")} style={{ width: "100%", padding: "13px", background: "#1A4A42", color: "#fff", border: "none", borderRadius: 12, fontSize: 16, fontWeight: 600, cursor: "pointer", fontFamily: "'Instrument Sans', sans-serif" }}>
-                  Manage Medications →
-                </button>
               </div>
             )}
 
-            {/* Sensor Hub link */}
-            <a href="/sensor" style={{ display: "flex", alignItems: "center", gap: 14, background: "#fff", borderRadius: 16, padding: "18px 20px", border: "1.5px solid #E5E2DC", textDecoration: "none" }}>
-              <span style={{ fontSize: 28 }}>⌚</span>
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: 16, fontWeight: 700, color: "#1A1A1A" }}>Connect Galaxy Watch</div>
-                <div style={{ fontSize: 13, color: "#6B6860", marginTop: 2 }}>Stream heart rate &amp; fall detection live</div>
+            {/* Actions */}
+            <a href="/sensor" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", background: "#fff", borderRadius: 16, border: "1px solid var(--cc-border)", textDecoration: "none", boxShadow: "var(--cc-shadow-sm)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <div style={{ width: 44, height: 44, borderRadius: 12, background: "var(--cc-mint)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <i className="bi bi-smartwatch" style={{ fontSize: 22, color: "var(--cc-forest)" }} />
+                </div>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 14, color: "var(--cc-text)" }}>Sensor Hub</div>
+                  <div style={{ fontSize: 12, color: "var(--cc-text-2)", marginTop: 1 }}>Galaxy Watch 7 + Phone sensors</div>
+                </div>
               </div>
-              <span style={{ color: "#1A4A42", fontSize: 20 }}>→</span>
+              <i className="bi bi-chevron-right" style={{ color: "var(--cc-text-3)" }} />
             </a>
 
-            {/* Emergency */}
-            <div style={{ background: "#fff", borderRadius: 16, padding: "20px", border: "1.5px solid #E5E2DC" }}>
-              <div style={{ fontSize: 17, fontWeight: 700, color: "#1A1A1A", marginBottom: 14 }}>Need Help?</div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <a href="tel:911" style={{ display: "block", padding: "17px", background: "#DC2626", color: "#fff", borderRadius: 14, fontSize: 19, fontWeight: 800, textAlign: "center", textDecoration: "none", letterSpacing: "0.02em" }}>🚨 Call 911 — Emergency</a>
-                <a href="tel:+1" style={{ display: "block", padding: "17px", background: "#1A4A42", color: "#fff", borderRadius: 14, fontSize: 19, fontWeight: 700, textAlign: "center", textDecoration: "none" }}>📞 Call My Doctor</a>
-              </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              <a href="tel:911" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "14px", background: "var(--cc-coral-light)", borderRadius: 14, border: "1.5px solid rgba(220,38,38,0.2)", color: "var(--cc-coral)", fontWeight: 700, fontSize: 14, textDecoration: "none" }}>
+                <i className="bi bi-telephone-fill" />Call 911
+              </a>
+              <a href="tel:+1" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "14px", background: "var(--cc-mint)", borderRadius: 14, border: "1.5px solid rgba(29,158,117,0.2)", color: "var(--cc-forest)", fontWeight: 700, fontSize: 14, textDecoration: "none" }}>
+                <i className="bi bi-person-heart" />My Doctor
+              </a>
             </div>
           </>
         )}
 
-        {/* MEDICATIONS TAB */}
+        {/* ── MEDICATIONS TAB ──────────────────────────────────────────────── */}
         {tab === "meds" && (
           <>
-            <div style={{ background: "#fff", borderRadius: 14, padding: "18px 20px", border: "1.5px solid #E5E2DC" }}>
-              <div style={{ fontSize: 19, fontWeight: 700, color: "#1A1A1A" }}>Today&apos;s Medications</div>
-              <div style={{ fontSize: 15, color: "#6B6860", marginTop: 3 }}>
-                {new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}
+            <div className="cc-card" style={{ padding: "16px 20px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 15, color: "var(--cc-text)" }}>Today&apos;s Medications</div>
+                  <div style={{ fontSize: 12, color: "var(--cc-text-2)", marginTop: 2 }}>
+                    {new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}
+                  </div>
+                </div>
+                <div style={{ fontFamily: "'DM Serif Display', serif", fontSize: 26, color: takenCount === medNames.length && medNames.length > 0 ? "var(--cc-emerald)" : "var(--cc-amber)" }}>
+                  {takenCount}<span style={{ fontSize: 16, color: "var(--cc-text-3)" }}>/{medNames.length}</span>
+                </div>
               </div>
-              <div style={{ marginTop: 10, fontSize: 16, fontWeight: 700, color: allTaken ? "#166534" : "#D97706" }}>
-                {takenCount} of {medNames.length} taken today
+              <div className="cc-progress">
+                <div className="cc-progress-bar" style={{ width: `${medNames.length > 0 ? (takenCount / medNames.length) * 100 : 0}%`, background: takenCount === medNames.length ? "var(--cc-emerald)" : "var(--cc-amber)" }} />
               </div>
             </div>
 
             {medNames.length === 0 ? (
-              <div style={{ background: "#fff", borderRadius: 14, padding: "32px", textAlign: "center", color: "#6B6860", fontSize: 16, border: "1.5px solid #E5E2DC", lineHeight: 1.6 }}>
-                Your medication list will appear here once your doctor creates your care plan.
+              <div className="cc-card" style={{ padding: "32px", textAlign: "center" }}>
+                <i className="bi bi-capsule-pill" style={{ fontSize: 40, color: "var(--cc-text-3)", display: "block", marginBottom: 12 }} />
+                <div style={{ fontSize: 14, color: "var(--cc-text-2)" }}>No medications yet. Run the pipeline from the doctor dashboard first.</div>
               </div>
             ) : (
-              medNames.map((med) => {
-                const taken = medChecks[med] ?? false;
-                return (
-                  <div key={med} style={{ background: taken ? "#F0FDF4" : "#fff", borderRadius: 16, border: `2px solid ${taken ? "#86EFAC" : "#E5E2DC"}`, overflow: "hidden" }}>
-                    <button onClick={() => toggleMed(med)} style={{ width: "100%", background: "transparent", border: "none", padding: "20px", display: "flex", alignItems: "center", gap: 16, cursor: "pointer", fontFamily: "'Instrument Sans', sans-serif" }}>
-                      <div style={{ width: 44, height: 44, borderRadius: 14, background: taken ? "#1A4A42" : "#F3F4F6", border: taken ? "none" : "2px solid #D1D5DB", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: 22 }}>
-                        {taken ? <span style={{ color: "#fff" }}>✓</span> : "💊"}
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {medNames.map((med) => {
+                  const taken = medChecks[med] ?? false;
+                  const pending = solanaPending[med];
+                  const txLink = solanaLinks[med];
+                  return (
+                    <button key={med} onClick={() => toggleMed(med)} style={{
+                      background: "#fff",
+                      borderRadius: 16,
+                      padding: "16px 18px",
+                      border: `1.5px solid ${taken ? "rgba(29,158,117,0.25)" : "var(--cc-border)"}`,
+                      display: "flex", alignItems: "center", gap: 14,
+                      cursor: "pointer", textAlign: "left", width: "100%",
+                      fontFamily: "'Instrument Sans', sans-serif",
+                      boxShadow: "var(--cc-shadow-xs)",
+                      transition: "var(--cc-t)",
+                      background: taken ? "#F0FDF9" : "#fff",
+                    } as React.CSSProperties}>
+                      <div style={{
+                        width: 32, height: 32, borderRadius: 10,
+                        background: taken ? "var(--cc-emerald)" : "var(--cc-bg)",
+                        border: taken ? "none" : "2px solid #D1D5DB",
+                        display: "flex", alignItems: "center", justifyContent: "center",
+                        flexShrink: 0, transition: "var(--cc-t)",
+                      }}>
+                        {taken
+                          ? <i className="bi bi-check-lg" style={{ color: "#fff", fontSize: 15 }} />
+                          : <i className="bi bi-capsule-pill" style={{ color: "var(--cc-text-3)", fontSize: 14 }} />
+                        }
                       </div>
-                      <div style={{ flex: 1, textAlign: "left" }}>
-                        <div style={{ fontSize: 19, fontWeight: 600, color: taken ? "#166534" : "#1A1A1A", textDecoration: taken ? "line-through" : "none" }}>{med}</div>
-                        <div style={{ fontSize: 14, color: "#6B6860", marginTop: 4 }}>{taken ? "Taken today" : "Tap to mark as taken"}</div>
-                        {solanaPending[med] && (
-                          <div style={{ fontSize: 12, color: "#9945FF", marginTop: 3 }}>◎ Logging to Solana...</div>
-                        )}
-                        {solanaLinks[med] && !solanaPending[med] && (
-                          <a href={`https://explorer.solana.com/tx/${solanaLinks[med]}?cluster=devnet`} target="_blank" rel="noopener noreferrer"
-                            style={{ fontSize: 12, color: "#9945FF", textDecoration: "none", marginTop: 3, display: "block", fontWeight: 600 }}>
-                            ◎ Logged on Solana ↗
-                          </a>
-                        )}
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontSize: 15, fontWeight: 600, color: taken ? "var(--cc-emerald)" : "var(--cc-text)", textDecoration: taken ? "line-through" : "none" }}>{med}</div>
+                        <div style={{ fontSize: 12, color: "var(--cc-text-2)", marginTop: 2 }}>{taken ? "Marked as taken" : "Tap to mark as taken"}</div>
+                        {pending && <div style={{ fontSize: 11, color: "var(--cc-amber)", marginTop: 3, display: "flex", alignItems: "center", gap: 4 }}><i className="bi bi-circle-fill" style={{ fontSize: 8, animation: "pulse-dot 1s infinite" }} />Logging to Solana...</div>}
+                        {txLink && !pending && <div style={{ fontSize: 11, color: "var(--cc-emerald)", marginTop: 3, display: "flex", alignItems: "center", gap: 4 }}><i className="bi bi-check-circle-fill" style={{ fontSize: 10 }} />Logged on-chain</div>}
                       </div>
-                    </button>
-                    <div style={{ padding: "0 20px 16px", display: "flex", alignItems: "center", gap: 8 }}>
-                      <button onClick={() => { setReminderTarget(med); setReminderTime(reminders[med] || "08:00"); }}
-                        style={{ padding: "9px 16px", background: reminders[med] ? "#F0FDF4" : "#F3F4F6", color: reminders[med] ? "#166534" : "#6B6860", border: `1px solid ${reminders[med] ? "#BBF7D0" : "#E5E2DC"}`, borderRadius: 20, fontSize: 14, fontWeight: 600, cursor: "pointer", fontFamily: "'Instrument Sans', sans-serif" }}>
-                        {reminders[med] ? `🔔 ${reminders[med]}` : "🔔 Set reminder"}
+                      <button onClick={(e) => { e.stopPropagation(); setReminderTarget(med); setReminderTime(reminders[med] || "08:00"); }} style={{ background: "var(--cc-bg)", border: "none", borderRadius: 8, padding: "7px 9px", cursor: "pointer", color: reminders[med] ? "var(--cc-amber)" : "var(--cc-text-3)", fontSize: 15, flexShrink: 0 }}>
+                        <i className="bi bi-bell" />
                       </button>
-                      {reminders[med] && (
-                        <button onClick={() => { const r = getReminders(); delete r[med]; localStorage.setItem("cc_reminders", JSON.stringify(r)); setReminders({ ...r }); }}
-                          style={{ padding: "9px 12px", background: "transparent", color: "#DC2626", border: "none", fontSize: 14, cursor: "pointer", fontFamily: "'Instrument Sans', sans-serif" }}>Remove</button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })
+                    </button>
+                  );
+                })}
+              </div>
             )}
 
-            {allTaken && (
-              <div style={{ padding: "22px", background: "#F0FDF4", borderRadius: 16, border: "2px solid #BBF7D0", color: "#166534", fontWeight: 700, fontSize: 19, textAlign: "center" }}>
-                🎉 All medications taken today!
+            {medNames.length > 0 && takenCount === medNames.length && (
+              <div style={{ padding: "18px", background: "var(--cc-mint)", borderRadius: 16, border: "1.5px solid rgba(29,158,117,0.2)", color: "var(--cc-forest)", fontWeight: 700, fontSize: 15, textAlign: "center", display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
+                <i className="bi bi-trophy-fill" style={{ color: "var(--cc-emerald)" }} />
+                All medications taken for today!
               </div>
             )}
           </>
         )}
 
-        {/* CARE PLAN TAB */}
+        {/* ── CARE PLAN TAB ─────────────────────────────────────────────────── */}
         {tab === "plan" && (
           <>
             {!carePlan ? (
-              <div style={{ background: "#fff", borderRadius: 14, padding: "32px", textAlign: "center", color: "#6B6860", fontSize: 16, border: "1.5px solid #E5E2DC", lineHeight: 1.6 }}>
-                Your care plan will appear here once your doctor creates one.
+              <div className="cc-card" style={{ padding: "40px 24px", textAlign: "center" }}>
+                <i className="bi bi-file-medical" style={{ fontSize: 40, color: "var(--cc-text-3)", display: "block", marginBottom: 12 }} />
+                <div style={{ fontSize: 14, color: "var(--cc-text-2)" }}>No care plan generated yet.</div>
               </div>
             ) : (
               <>
-                {/* Task checklist from follow-up */}
-                {carePlan.followup?.length > 0 && (
-                  <TaskChecklist items={carePlan.followup} />
-                )}
-
-                {/* Warning signs — compact, not overwhelming */}
-                <div style={{ background: "#FFF5F5", borderRadius: 16, padding: "18px 20px", border: "2px solid #FECACA" }}>
-                  <div style={{ fontSize: 14, fontWeight: 800, color: "#DC2626", marginBottom: 12 }}>🚨 Call 911 or your doctor if you have:</div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    {carePlan.warning_signs.slice(0, 4).map((w, i) => (
-                      <div key={i} style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-                        <span style={{ color: "#DC2626", fontWeight: 800, flexShrink: 0, fontSize: 16 }}>!</span>
-                        <span style={{ fontSize: 16, color: "#1A1A1A", lineHeight: 1.6 }}>{w}</span>
-                      </div>
-                    ))}
+                <div className="cc-card" style={{ padding: "18px 20px" }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: "var(--cc-text-3)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 8, display: "flex", alignItems: "center", gap: 6 }}>
+                    <i className="bi bi-clipboard2-pulse" style={{ color: "var(--cc-emerald)" }} />Clinical Summary
                   </div>
+                  <div style={{ fontSize: 14, color: "var(--cc-text)", lineHeight: 1.7 }}>{carePlan.clinical_summary}</div>
                 </div>
 
-                {/* Eating & Diet — simple bullets, no wall of text */}
-                {carePlan.dietary_guidelines?.length > 0 && (
-                  <div style={{ background: "#F0FDF4", borderRadius: 16, padding: "18px 20px", border: "1.5px solid #BBF7D0" }}>
-                    <div style={{ fontSize: 15, fontWeight: 800, color: "#166534", marginBottom: 12 }}>🥗 Eating Tips From Your Doctor</div>
-                    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                      {carePlan.dietary_guidelines.slice(0, 5).map((g, i) => (
-                        <div key={i} style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-                          <span style={{ color: "#166534", fontWeight: 800, flexShrink: 0, marginTop: 2 }}>•</span>
-                          <span style={{ fontSize: 16, color: "#1A1A1A", lineHeight: 1.6 }}>{g}</span>
+                {[
+                  { label: "Warning Signs", items: carePlan.warning_signs, icon: "bi-exclamation-triangle-fill", accent: "#DC2626", bg: "var(--cc-coral-light)" },
+                  { label: "Activity Restrictions", items: carePlan.activity_restrictions, icon: "bi-person-walking", accent: "#D97706", bg: "var(--cc-amber-light)" },
+                  { label: "Dietary Guidelines", items: carePlan.dietary_guidelines, icon: "bi-apple", accent: "#059669", bg: "#F0FDF4" },
+                  { label: "Follow-up Appointments", items: carePlan.followup, icon: "bi-calendar-check", accent: "#2563EB", bg: "#EFF6FF" },
+                ].filter((s) => s.items?.length > 0).map((section) => (
+                  <div key={section.label} style={{ background: "#fff", borderRadius: 16, overflow: "hidden", border: "1px solid var(--cc-border)", boxShadow: "var(--cc-shadow-xs)" }}>
+                    <div style={{ padding: "12px 18px", background: section.bg, display: "flex", alignItems: "center", gap: 8 }}>
+                      <i className={`bi ${section.icon}`} style={{ color: section.accent, fontSize: 14 }} />
+                      <span style={{ fontSize: 12, fontWeight: 800, color: section.accent, textTransform: "uppercase", letterSpacing: "0.08em" }}>{section.label}</span>
+                    </div>
+                    <div style={{ padding: "14px 18px", display: "flex", flexDirection: "column", gap: 10 }}>
+                      {section.items.map((item, i) => (
+                        <div key={i} style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+                          <div style={{ width: 6, height: 6, borderRadius: "50%", background: section.accent, flexShrink: 0, marginTop: 7 }} />
+                          <span style={{ fontSize: 14, color: "var(--cc-text)", lineHeight: 1.6 }}>{item}</span>
                         </div>
                       ))}
                     </div>
                   </div>
-                )}
-
+                ))}
               </>
             )}
           </>
         )}
       </div>
-    </div>
-  );
-}
 
-// ─── Task Checklist component ───────────────────────────────────────────────
-
-const BUCKET_ORDER = ["TODAY", "WITHIN 3 DAYS", "THIS WEEK", "THIS MONTH", "ONGOING"];
-const BUCKET_COLORS: Record<string, { bg: string; border: string; label: string; dot: string }> = {
-  "TODAY":         { bg: "#FFF1F2", border: "#FECDD3", label: "#BE123C", dot: "#BE123C" },
-  "WITHIN 3 DAYS": { bg: "#FFFBEB", border: "#FDE68A", label: "#B45309", dot: "#D97706" },
-  "THIS WEEK":     { bg: "#EFF6FF", border: "#BFDBFE", label: "#1D4ED8", dot: "#3B82F6" },
-  "THIS MONTH":    { bg: "#F0FDF4", border: "#BBF7D0", label: "#166534", dot: "#22C55E" },
-  "ONGOING":       { bg: "#F5F3FF", border: "#DDD6FE", label: "#6D28D9", dot: "#8B5CF6" },
-};
-
-function parseTaskBucket(item: string): { bucket: string; text: string } {
-  const match = item.match(/^\[([^\]]+)\]\s*/);
-  if (match) {
-    const key = match[1].toUpperCase().trim();
-    const canonical = BUCKET_ORDER.find((b) => key.includes(b.replace(" ", "")) || b.includes(key)) ?? "THIS WEEK";
-    return { bucket: canonical, text: item.replace(match[0], "").trim() };
-  }
-  return { bucket: "THIS WEEK", text: item.trim() };
-}
-
-function TaskChecklist({ items }: { items: string[] }) {
-  const [done, setDone] = React.useState<Record<number, boolean>>({});
-
-  const grouped: Record<string, Array<{ text: string; idx: number }>> = {};
-  items.forEach((item, idx) => {
-    const { bucket, text } = parseTaskBucket(item);
-    if (!grouped[bucket]) grouped[bucket] = [];
-    grouped[bucket].push({ text, idx });
-  });
-
-  const totalDone = Object.values(done).filter(Boolean).length;
-
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      {/* Progress bar */}
-      <div style={{ background: "#fff", borderRadius: 14, padding: "16px 18px", border: "1.5px solid #E5E2DC" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-          <div style={{ fontSize: 15, fontWeight: 700, color: "#1A1A1A" }}>Doctor&apos;s To-Do List</div>
-          <div style={{ fontSize: 14, fontWeight: 700, color: totalDone === items.length && items.length > 0 ? "#166534" : "#D97706" }}>
-            {totalDone}/{items.length} done
-          </div>
-        </div>
-        <div style={{ height: 6, background: "#E5E7EB", borderRadius: 3, overflow: "hidden" }}>
-          <div style={{ height: "100%", background: "#1A4A42", borderRadius: 3, width: `${items.length ? (totalDone / items.length) * 100 : 0}%`, transition: "width 0.4s ease" }} />
-        </div>
-      </div>
-
-      {BUCKET_ORDER.filter((b) => grouped[b]?.length).map((bucket) => {
-        const colors = BUCKET_COLORS[bucket];
-        return (
-          <div key={bucket} style={{ background: colors.bg, borderRadius: 16, border: `1.5px solid ${colors.border}`, overflow: "hidden" }}>
-            <div style={{ padding: "12px 18px 8px", display: "flex", alignItems: "center", gap: 8 }}>
-              <div style={{ width: 8, height: 8, borderRadius: "50%", background: colors.dot, flexShrink: 0 }} />
-              <span style={{ fontSize: 12, fontWeight: 800, color: colors.label, textTransform: "uppercase", letterSpacing: "0.08em" }}>{bucket}</span>
-            </div>
-            <div style={{ padding: "0 18px 14px", display: "flex", flexDirection: "column", gap: 10 }}>
-              {grouped[bucket].map(({ text, idx }) => (
-                <button
-                  key={idx}
-                  onClick={() => setDone((prev) => ({ ...prev, [idx]: !prev[idx] }))}
-                  style={{ display: "flex", alignItems: "flex-start", gap: 14, background: "transparent", border: "none", padding: 0, cursor: "pointer", textAlign: "left", width: "100%", fontFamily: "'Instrument Sans', sans-serif" }}
-                >
-                  <div style={{ width: 26, height: 26, borderRadius: 8, border: `2px solid ${done[idx] ? "#1A4A42" : colors.dot}`, background: done[idx] ? "#1A4A42" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginTop: 1 }}>
-                    {done[idx] && <span style={{ color: "#fff", fontSize: 14, fontWeight: 800 }}>✓</span>}
-                  </div>
-                  <span style={{ fontSize: 16, color: done[idx] ? "#9CA3AF" : "#1A1A1A", textDecoration: done[idx] ? "line-through" : "none", lineHeight: 1.6, flex: 1 }}>{text}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        );
-      })}
+      {/* ── Bottom Nav ──────────────────────────────────────────────────────── */}
+      <nav className="cc-bottom-nav">
+        {TABS.map(({ id, label, icon }) => (
+          <button key={id} className={`cc-bottom-nav-item${tab === id ? " active" : ""}`} onClick={() => setTab(id)}>
+            <i className={`bi ${tab === id ? icon.replace("bi-", "bi-") : icon}`} />
+            {label}
+          </button>
+        ))}
+      </nav>
     </div>
   );
 }
